@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from src.config import settings
 from src.ingestion.deduplicator import load_catalog
-from src.ingestion.pdf_parser import load_parsed
+from src.ingestion.pdf_parser import load_parsed, parse_pdf, save_parsed
 from src.models import Chunk
 from src.processing.chunker import chunk_paper
 from src.vectorstore import FaissVectorStore, clear_vectorstore_cache
@@ -52,10 +52,14 @@ def build_index(paper_ids: list[str] | None = None, rebuild: bool = False) -> In
     for paper_id in selected_ids:
         previous = existing.get(paper_id, [])
         parsed = load_parsed(paper_id)
-        current = chunk_paper(catalog[paper_id], parsed)
-        if parsed is None:
-            # A missing local parse is not a request to discard indexed full text.
-            current.extend(chunk for chunk in previous if chunk.chunk_type == "fulltext")
+        if parsed and any(not s.page_starts and s.start_page != s.end_page for s in parsed.sections):
+            pdf = settings.raw_dir / f"{paper_id.replace('/', '_')}.pdf"
+            if pdf.is_file():
+                parsed = parse_pdf(pdf, paper_id, catalog[paper_id].title)
+                save_parsed(parsed)
+        # Without the parse, migrate any legacy oversized passages from stored text.
+        stored = tuple(c for c in previous if c.chunk_type == "fulltext") if parsed is None else ()
+        current = chunk_paper(catalog[paper_id], parsed, stored_fulltext=stored)
         if current == previous:
             continue
         if previous:

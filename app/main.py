@@ -195,7 +195,7 @@ def _show_evidence(refs) -> None:
     with st.expander("Sources"):
         for number, ref in enumerate(refs, start=1):
             st.markdown(
-                f"**[{number}] {ref.paper_id} · {ref.section}, page {ref.page}**\n\n"
+                f"**[{number}] {ref.paper_id} · {ref.section}, {ref.page_label}**\n\n"
                 f"> {ref.snippet}"
             )
 

@@ -35,7 +35,19 @@ def parse_pdf(pdf_path: Path, paper_id: str, title: str = "") -> ParsedPaper:
     body = _body_font_size(doc)
     pages: list[PageText] = []
     sections: list[Section] = []
-    cur = {"heading": "Front Matter", "text": [], "start": 1}
+    heading = "Front Matter"
+    lines = []
+    page_starts = {}
+    length = 0
+    last_page = 0
+
+    def finish_section():
+        if lines:
+            sections.append(Section(heading=heading, text=" ".join(lines),
+                                    start_page=page_starts[0], end_page=last_page,
+                                    page_starts=page_starts.copy()))
+        lines.clear()
+        page_starts.clear()
 
     for pno, page in enumerate(doc, start=1):
         pages.append(PageText(page_number=pno, text=page.get_text()))
@@ -46,17 +58,19 @@ def parse_pdf(pdf_path: Path, paper_id: str, title: str = "") -> ParsedPaper:
                     continue
                 size = max(s["size"] for s in line["spans"])
                 if size > body + 0.5 and HEADING_PATTERN.match(text):
-                    if cur["text"]:
-                        sections.append(Section(heading=cur["heading"], text=" ".join(cur["text"]),
-                                                start_page=cur["start"], end_page=pno))
-                    cur = {"heading": text, "text": [], "start": pno}
+                    finish_section()
+                    heading = text
+                    length = 0
                 else:
-                    cur["text"].append(text)
-    if cur["text"]:
-        sections.append(Section(heading=cur["heading"], text=" ".join(cur["text"]),
-                                start_page=cur["start"], end_page=len(doc)))
+                    if not lines or last_page != pno:
+                        page_starts[length] = pno
+                    lines.append(text)
+                    length += len(text) + 1
+                    last_page = pno
+    finish_section()
+    doc.close()
     return ParsedPaper(paper_id=paper_id, title=title, pages=pages,
-                       sections=sections, num_pages=len(doc))
+                       sections=sections, num_pages=len(pages))
 
 
 def save_parsed(parsed: ParsedPaper) -> Path:

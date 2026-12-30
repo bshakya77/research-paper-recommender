@@ -44,7 +44,7 @@ def main() -> None:
         print(f"\nAssistant ({response.provider}/{response.model}):\n{response.answer}")
         print("\nSources:")
         for number, ref in enumerate(response.evidence_refs, start=1):
-            print(f"[{number}] {ref.section}, page {ref.page}: {ref.snippet}")
+            print(f"[{number}] {ref.section}, {ref.page_label}: {ref.snippet}")
 
 
 if __name__ == "__main__":

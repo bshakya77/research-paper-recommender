@@ -11,7 +11,7 @@ from src.models import Paper, ParsedPaper, Section
 from src.vectorstore import FaissVectorStore
 
 
-def test_incremental_fulltext_upgrade(tmp_path, monkeypatch):
+def test_incremental_fulltext_upgrade(tmp_path, monkeypatch, chunk_tokenizer):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(settings, "parsed_dir", tmp_path / "parsed")
     monkeypatch.setattr(settings, "index_dir", tmp_path / "index")

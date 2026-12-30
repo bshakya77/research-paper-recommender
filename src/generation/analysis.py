@@ -48,13 +48,14 @@ def analyze_paper(paper_id: str, question: str | None = None,
     for number, result in enumerate(retrieved, start=1):
         chunk = result.chunk
         evidence_blocks.append(
-            f"[{number}] paper_id={chunk.paper_id}; section={chunk.section}; page={chunk.page}\n"
+            f"[{number}] paper_id={chunk.paper_id}; section={chunk.section}; {chunk.page_label}\n"
             f"{chunk.text}"
         )
         evidence_refs.append(EvidenceRef(
             paper_id=chunk.paper_id,
             section=chunk.section,
             page=chunk.page,
+            end_page=chunk.end_page,
             snippet=chunk.text[:500],
         ))
 

@@ -148,12 +148,13 @@ def chat_with_paper(paper_id: str, question: str, session_id: str | None = None,
         for number, result in enumerate(retrieved, start=1):
             chunk = result.chunk
             context_blocks.append(
-                f"[{number}] section={chunk.section}; page={chunk.page}\n{chunk.text}"
+                f"[{number}] section={chunk.section}; {chunk.page_label}\n{chunk.text}"
             )
             evidence_refs.append(EvidenceRef(
                 paper_id=chunk.paper_id,
                 section=chunk.section,
                 page=chunk.page,
+                end_page=chunk.end_page,
                 snippet=chunk.text[:500],
             ))
 

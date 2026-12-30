@@ -25,7 +25,7 @@ def main() -> None:
     print(result.analysis)
     print("\n## Retrieved sources")
     for number, ref in enumerate(result.evidence_refs, start=1):
-        print(f"[{number}] {ref.paper_id} — {ref.section}, page {ref.page}: {ref.snippet}")
+        print(f"[{number}] {ref.paper_id} — {ref.section}, {ref.page_label}: {ref.snippet}")
 
 
 if __name__ == "__main__":

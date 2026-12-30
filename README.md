@@ -6,6 +6,15 @@ A RAG-based application for discovering, analyzing, and chatting with recent AI/
 
 ![Research Paper Recommender architecture](docs/images/research-paper-recommender-architecture.png)
 
+## Technologies and RAG techniques
+
+| Technique | How the application uses it |
+|---|---|
+| Tokenizer-aware chunking | Sentence Transformers' MiniLM tokenizer splits abstracts and sections into overlapping passages that fit the embedding model without losing their endings to truncation. |
+| Hybrid retrieval | FAISS finds semantically similar passages; BM25 finds keyword matches. Reciprocal rank fusion (RRF) combines the two rankings for local search. |
+| Incremental indexing | When a paper gains full text or its passages change, only that paper's embeddings are replaced. |
+| Page-aware evidence | PyMuPDF page offsets follow each passage into the generated answer's source list, including page ranges for passages crossing a page break. |
+| Conversational RAG | LangChain combines a follow-up question with recent user questions for retrieval, then supplies fresh evidence from the selected paper to the LLM. Groq is the primary generation provider, with Gemini as a fallback. |
 
 ## Quickstart
 
@@ -73,6 +82,11 @@ Indexing compares each requested paper's current chunks with its stored chunks.
 When an abstract-only paper gains parsed full text, the next index run replaces
 that paper's chunks. Unchanged papers keep their embeddings. Use
 `python scripts/build_index.py --rebuild` when changing embedding models.
+
+Titles with abstracts and full-text sections are split using the embedding model's
+tokenizer. The default window is 240 content tokens with a 64-token overlap;
+larger configured windows are capped to leave room for the model's special tokens.
+Run the normal incremental index command to update older oversized passages.
 
 Search combines FAISS semantic rankings with BM25 keyword rankings using
 reciprocal rank fusion (RRF). This supports both conceptual queries and exact
@@ -162,9 +176,9 @@ Use **Open** for unresolved issues, **In progress** once work begins, and
 | High | Users previously had to match every topic term to find HF papers. | **Search by topic** now uses native HF results without the app’s whole-word filter. A live search returned five papers; strict matching remains available in **Browse Daily Papers**. | Verified |
 | High | Topic search lacked publication-date and popularity controls. | Accepted: optional start date through today, with optional upvote sorting. Checked inclusive boundaries, exclusion of out-of-range hits, and HF ordering for tied votes. | Verified |
 | High | Native HF ordering can surface tangential papers; upvotes measure popularity, not topic fit. | Evaluate a paraphrase, a focused paper against a popular passing mention, and an unrelated query. A local relevance reranker and a no-confident-match check are not implemented. | Open |
-| High | Embedding truncation: a 512-word chunk can exceed MiniLM’s 256-token input limit. | Chunk with the embedding model’s tokenizer. Verify that the end of each chunk fits without truncation, including special tokens. | Open |
+| High | Word-based chunks could exceed MiniLM’s input limit, hiding evidence near the end. | [Token-window tests](tests/test_token_chunks.py) cover abstracts and full text. A legacy-index upgrade with MiniLM kept every passage within 256 tokens and retrieved the tail evidence first for a related query. | Verified |
 | High | Incremental indexing previously skipped papers that gained full text. | [Regression test](tests/test_incremental_index.py): new and edited full text becomes searchable, unrelated vectors stay unchanged, and an unchanged run writes no chunks. | Verified |
-| High | Page citations point to a section’s first page even when the evidence occurs later. | Preserve page offsets during chunking. Check a passage on a later page and one spanning a page break. | Open |
+| High | Page citations previously pointed to the section’s first page. | [PDF-to-chat test](tests/test_page_citations.py) verifies a later page and a passage spanning two pages in the Sources display. Incremental indexing upgrades older multi-page parses when the local PDF is available; without it, an older parse can only supply the section range. | Verified |
 | High | Filtered semantic and hybrid search could miss eligible abstracts outside the global candidate pool. | Apply metadata filters before FAISS ranking. [Regression tests](tests/test_filtered_search.py) cover both modes, a specific paper, and no matches. | Verified |
 | Medium | Blank or image-only PDFs can be marked as full text despite having no usable extracted text. | Check extracted text before marking success. Test that an unreadable PDF remains abstract-only unless OCR recovers usable text. | Open |
 | Medium | Generated answers include references without checking that citation labels are valid or that the evidence supports the claims. | Validate references, link to sources, and flag insufficient evidence. Test an invalid label and an unsupported claim. | Open |

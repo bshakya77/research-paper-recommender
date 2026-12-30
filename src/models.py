@@ -57,6 +57,8 @@ class Section(BaseModel):
     text: str
     start_page: int = Field(..., ge=1)
     end_page: int = Field(..., ge=1)
+    # Character offset in section text -> physical PDF page, at each page change.
+    page_starts: dict[int, int] = Field(default_factory=dict)
 
 
 class ParsedPaper(BaseModel):
@@ -73,7 +75,18 @@ class ParsedPaper(BaseModel):
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 3 — Chunk (unit stored in the vector index)
 # ─────────────────────────────────────────────────────────────────────────────
-class Chunk(BaseModel):
+class PageLocation(BaseModel):
+    page: int = Field(default=1, ge=1)
+    end_page: int | None = Field(default=None, ge=1)
+
+    @property
+    def page_label(self) -> str:
+        if self.end_page is not None and self.end_page != self.page:
+            return f"pp. {self.page}–{self.end_page}"
+        return f"p. {self.page}"
+
+
+class Chunk(PageLocation):
     """
     A retrievable text segment. Metadata fields enable filtered retrieval:
       - paper_id   → paper-scoped chat (Stage 6)
@@ -85,7 +98,6 @@ class Chunk(BaseModel):
     paper_id: str
     text: str
     section: str = "Unknown"
-    page: int = Field(default=1, ge=1)
     published_date: date
     url: Optional[str] = None
     chunk_type: str = Field(
@@ -114,7 +126,7 @@ class SearchResult(BaseModel):
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 6+ — Chat
 # ─────────────────────────────────────────────────────────────────────────────
-class EvidenceRef(BaseModel):
+class EvidenceRef(PageLocation):
     """Pointer from an answer claim back to its source."""
 
     paper_id: str

@@ -77,7 +77,7 @@ class Settings(BaseSettings):
     raw_dir: Path = Field(default=Path("./data/raw"))
 
     # ── RAG Hyperparameters ───────────────────────────────────────────
-    chunk_size: int = Field(default=512, description="Max tokens per chunk")
+    chunk_size: int = Field(default=240, description="Content tokens per chunk, capped by the embedding model")
     chunk_overlap: int = Field(default=64, description="Overlap tokens between chunks")
     top_k_retrieval: int = Field(default=5, description="Number of chunks returned per query")
 
