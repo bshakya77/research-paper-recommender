@@ -421,61 +421,84 @@ def _render_paper_workspace(papers: dict[str, Paper]) -> None:
                 st.rerun()
 
 
+@st.cache_data(ttl=3600, max_entries=128, show_spinner=False)
+def _cached_daily_papers(day: date):
+    from src.ingestion.hf_feed import fetch_daily_papers_for_date
+
+    return fetch_daily_papers_for_date(day)
+
+
 def _render_hf_ingestion() -> None:
     st.title("Find and index papers from Hugging Face")
-    st.write(
-        "Search Daily Papers by topic and date range, select up to five results, "
-        "then download, parse, chunk, and index the selected papers."
-    )
-    st.caption(
-        "Topic matching requires all entered terms to appear in the paper title or abstract. "
-        "The paper ranking follows: most upvoted papers first, then newest papers to fill the list."
-    )
+    mode = st.radio("Search mode", ["Search by topic", "Browse Daily Papers"], horizontal=True)
+    topic = mode == "Search by topic"
+    report_key = f"hf_search_report_{mode}"
+    if topic:
+        st.caption("HF chooses topic candidates. With a date filter or upvote sort, we consider "
+                   "up to 20 candidates and show up to five. Upvotes measure popularity, not relevance.")
+    else:
+        st.caption("Dates filter when HF featured a paper. All entered keywords must match. "
+                   "For Most cited, leave keywords blank to compare lifetime Semantic Scholar counts across the range.")
 
     with st.form("hf_paper_search"):
         keyword = st.text_input("Topic keywords", placeholder="e.g. visual perception")
-        date_cols = st.columns(2)
-        today = date.today()
-        with date_cols[0]:
-            start_date = st.date_input("From", value=today - timedelta(days=30))
-        with date_cols[1]:
-            end_date = st.date_input(
-                "Through (today)", value=today,
-                key=f"hf_end_date_{today.isoformat()}", disabled=True,
-            )
-        ranking_label = st.radio(
-            "Rank the five results by",
-            options=["Most votes, then newest", "Latest"],
-            horizontal=True,
-        )
+        if topic:
+            topic_order = st.radio("Order topic results by", ["HF search order", "Most upvoted"],
+                                   horizontal=True)
+            today = date.today()
+            from_col, through_col = st.columns(2)
+            with from_col:
+                published_from = st.date_input("Published from (optional)", value=None,
+                                               min_value=date(1991, 1, 1), max_value=today)
+            with through_col:
+                st.date_input("Published through (today)", value=today, disabled=True,
+                              key=f"topic_through_{today.isoformat()}")
+        else:
+            date_cols = st.columns(2)
+            today = date.today()
+            with date_cols[0]:
+                start_date = st.date_input("From", value=today - timedelta(days=30))
+            with date_cols[1]:
+                end_date = st.date_input("Through", value=today, max_value=today)
+            rankings = {"Most votes, then newest": "votes", "Latest": "latest", "Most cited": "citations"}
+            ranking_label = st.radio("Rank the five results by", options=list(rankings), horizontal=True)
         search_submitted = st.form_submit_button("Search Hugging Face", type="primary")
 
     if search_submitted:
-        if not keyword.strip():
-            st.session_state.pop("hf_search_report", None)
+        if not keyword.strip() and (topic or rankings[ranking_label] != "citations"):
+            st.session_state.pop(report_key, None)
             st.warning("Enter one or more topic keywords.")
-        elif start_date > end_date:
-            st.session_state.pop("hf_search_report", None)
+        elif not topic and start_date > end_date:
+            st.session_state.pop(report_key, None)
             st.error("The start date must be on or before the end date.")
         else:
-            with st.spinner("Fetching Daily Papers for the selected dates..."):
+            with st.spinner("Searching Hugging Face..."):
                 try:
-                    from src.ingestion.workflow import search_daily_papers
+                    from src.ingestion.workflow import PaperSearchReport, search_daily_papers
 
-                    report = search_daily_papers(
-                        start_date=start_date,
-                        end_date=end_date,
-                        keyword=keyword,
-                        limit=5,
-                        ranking="latest" if ranking_label == "Latest" else "votes",
-                    )
-                    st.session_state["hf_search_report"] = report
+                    if topic:
+                        from src.ingestion.hf_feed import fetch_topic_papers
+
+                        upvotes = topic_order == "Most upvoted"
+                        hits = fetch_topic_papers(keyword, limit=20 if published_from or upvotes else 5)
+                        matched = [p for p in hits if p.published_date <= today and
+                                   (published_from is None or p.published_date >= published_from)]
+                        if upvotes:
+                            matched.sort(key=lambda p: p.hf_votes, reverse=True)
+                        report = PaperSearchReport(matched[:5], len(hits), len(matched), [])
+                        st.session_state["hf_topic_order"] = topic_order
+                    else:
+                        report = search_daily_papers(
+                            start_date, end_date, keyword, ranking=rankings[ranking_label],
+                            fetch_day=_cached_daily_papers,
+                        )
+                    st.session_state[report_key] = report
                     st.session_state["hf_selection_generation"] = (
                         st.session_state.get("hf_selection_generation", 0) + 1
                     )
                     _load_catalog.clear()
                 except Exception as exc:
-                    st.session_state.pop("hf_search_report", None)
+                    st.session_state.pop(report_key, None)
                     st.error(f"Hugging Face search failed: {exc}")
 
     previous_status = st.session_state.pop("hf_ingestion_status", None)
@@ -486,17 +509,26 @@ def _render_hf_ingestion() -> None:
             for paper_id, error in previous_status["failures"].items():
                 st.caption(f"{paper_id}: {error}")
 
-    report = st.session_state.get("hf_search_report")
+    report = st.session_state.get(report_key)
     if report is None:
         return
     st.caption(
+        f"{report.fetched_count} HF topic candidates · {report.matched_count} eligible · "
+        f"showing {len(report.papers)} · {st.session_state.get('hf_topic_order', 'HF search order')}" if topic else
         f"Fetched {report.fetched_count} feed entries · "
         f"{report.matched_count} distinct papers matched · showing {len(report.papers)}"
     )
     if report.failed_dates:
         st.warning("Hugging Face could not be reached for: " + ", ".join(report.failed_dates))
+    if report.citation_counts is not None and len(report.citation_counts) < report.matched_count:
+        missing = report.matched_count - len(report.citation_counts)
+        st.warning(f"Semantic Scholar counts were unavailable for {missing} matching papers. "
+                   "These papers are excluded from the ranking.")
+        if not report.papers:
+            return
     if not report.papers:
-        st.info("No papers matched all topic terms in that date range.")
+        st.info("No matching papers in the retrieved HF topic candidates." if topic else
+                "No papers matched all topic terms in that date range.")
         return
 
     indexed_ids = set()
@@ -538,6 +570,8 @@ def _render_hf_ingestion() -> None:
                 f"{paper.paper_id} · {paper.published_date} · "
                 f"{paper.hf_votes} votes · {state}"
             )
+            if report.citation_counts is not None:
+                st.caption(f"{report.citation_counts[paper.paper_id]:,} citations · Semantic Scholar")
             st.write(paper.abstract or "No abstract available.")
             if paper.pdf_url:
                 st.link_button("PDF", str(paper.pdf_url), key=f"hf-pdf-{paper.paper_id}")
@@ -556,13 +590,13 @@ def _render_hf_ingestion() -> None:
                 from src.ingestion.workflow import ingest_selected_papers
                 from src.indexing import build_index
 
-                ingest_report = ingest_selected_papers(selected_ids)
+                ingest_report = ingest_selected_papers(selected_ids, tuple(report.papers))
                 index_report = build_index(selected_ids)
                 st.session_state["hf_ingestion_status"] = {
                     "message": (
                         f"Processed {len(selected_ids)} selected papers; "
-                        f"added {index_report.added_chunks} chunks for "
-                        f"{index_report.added_papers} new papers. "
+                        f"wrote {index_report.added_chunks} chunks "
+                        f"({index_report.added_papers} new papers, {index_report.updated_papers} updated). "
                         f"The index now contains {index_report.total_papers} papers "
                         f"and {index_report.total_chunks} chunks."
                     ),

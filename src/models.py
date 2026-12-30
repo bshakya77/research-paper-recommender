@@ -26,7 +26,7 @@ class Paper(BaseModel):
     title: str
     authors: list[str] = Field(default_factory=list)
     abstract: str = ""
-    published_date: date = Field(..., description="Date featured on HF Daily Papers")
+    published_date: date = Field(..., description="HF feature date for feed entries, publication date for topic hits")
     hf_votes: int = Field(default=0, description="HF community upvotes (trending signal)")
     source_url: Optional[HttpUrl] = Field(default=None, description="HF paper page URL")
     pdf_url: Optional[HttpUrl] = Field(default=None, description="Direct PDF link (arXiv)")

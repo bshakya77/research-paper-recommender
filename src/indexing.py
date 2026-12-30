@@ -1,5 +1,6 @@
 """Reusable incremental FAISS indexing workflow for CLI and UI callers."""
 
+from collections import defaultdict
 from dataclasses import dataclass
 
 from src.config import settings
@@ -17,10 +18,11 @@ class IndexBuildReport:
     added_chunks: int
     total_papers: int
     total_chunks: int
+    updated_papers: int = 0
 
 
 def build_index(paper_ids: list[str] | None = None, rebuild: bool = False) -> IndexBuildReport:
-    """Index all catalog papers or only the requested IDs, skipping existing IDs by default."""
+    """Index new or changed chunks for the requested papers (all by default)."""
     catalog = load_catalog()
     if not catalog:
         raise ValueError("No papers found — run ingestion first")
@@ -38,21 +40,36 @@ def build_index(paper_ids: list[str] | None = None, rebuild: bool = False) -> In
     )
     if index_exists and not rebuild:
         store = FaissVectorStore().load()
-        indexed_ids = {chunk.paper_id for chunk in store.chunks}
     else:
         store = FaissVectorStore()
-        indexed_ids = set()
 
-    new_ids = [paper_id for paper_id in selected_ids if paper_id not in indexed_ids]
+    existing: dict[str, list[Chunk]] = defaultdict(list)
+    for chunk in store.chunks:
+        existing[chunk.paper_id].append(chunk)
+    updated_ids: set[str] = set()
+    added_papers = 0
     chunks: list[Chunk] = []
-    for paper_id in new_ids:
-        paper = catalog[paper_id]
-        chunks.extend(chunk_paper(paper, load_parsed(paper_id)))
+    for paper_id in selected_ids:
+        previous = existing.get(paper_id, [])
+        parsed = load_parsed(paper_id)
+        current = chunk_paper(catalog[paper_id], parsed)
+        if parsed is None:
+            # A missing local parse is not a request to discard indexed full text.
+            current.extend(chunk for chunk in previous if chunk.chunk_type == "fulltext")
+        if current == previous:
+            continue
+        if previous:
+            updated_ids.add(paper_id)
+        else:
+            added_papers += 1
+        chunks.extend(current)
 
     if chunks:
         if rebuild or not index_exists:
             store.build(chunks)
         else:
+            if updated_ids:
+                store.remove_papers(updated_ids)
             store.add(chunks)
         store.save()
         clear_vectorstore_cache()
@@ -60,7 +77,8 @@ def build_index(paper_ids: list[str] | None = None, rebuild: bool = False) -> In
     total_papers = len({chunk.paper_id for chunk in store.chunks})
     return IndexBuildReport(
         requested_papers=len(selected_ids),
-        added_papers=len(new_ids),
+        added_papers=added_papers,
+        updated_papers=len(updated_ids),
         added_chunks=len(chunks),
         total_papers=total_papers,
         total_chunks=len(store.chunks),

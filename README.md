@@ -2,26 +2,32 @@
 
 A RAG-based application for discovering, analyzing, and chatting with recent AI/ML research papers from Hugging Face Daily Papers.
 
-## Architecture
+## System Architecture
 
-```
-HF Daily Papers API → Ingest → Parse PDFs → Chunk → Embed → FAISS
-                                                               ↓
-Streamlit UI → Hybrid Search → Paper Detail → LangChain Paper Chat
-```
+![Research Paper Recommender architecture](docs/images/research-paper-recommender-architecture.png)
+
 
 ## Quickstart
 
+Use **Python 3.12** (tested locally with CPython 3.12.10 on Windows). The HF
+search workflow was checked with Requests 2.34.2 and Pydantic 2.14.1. The same
+environment has Streamlit 1.66.1, FAISS CPU 1.15.1, and sentence-transformers
+6.2.0. These are reference versions, [requirements.txt](requirements.txt)
+specifies lower bounds.
+
+The commands below use Bash. On Windows you can run them in Git Bash.
+
 ```bash
 # 1. Clone and set up environment
+git clone https://github.com/bshakya77/research-paper-recommender.git
+cd research-paper-recommender
 python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+source .venv/bin/activate      # Windows Git Bash: source .venv/Scripts/activate
+python -m pip install -r requirements.txt
 
-# 2. Configure secrets
-cp .env.example .env
-# Edit .env and set GROQ_API_KEY, GROQ_MODEL_ID, GEMINI_API_KEY,
-# GEMINI_MODEL_ID, and HF_API_TOKEN
+# 2. Optional: create .env in the repository root and edit it locally.
+# Public HF ingestion and indexing do not require a provider key.
+# For analysis or chat, add GROQ_API_KEY=your-key or GEMINI_API_KEY=your-key.
 
 # 3. Ingest the last 7 days of computer vision papers, downloading the top 10 by upvotes
 python scripts/ingest.py --days 7 --top 10 --keyword "computer vision"
@@ -29,22 +35,23 @@ python scripts/ingest.py --days 7 --top 10 --keyword "computer vision"
 # 4. Build or incrementally update the FAISS index
 python scripts/build_index.py
 
-# Optional: run a hybrid search query against the index
+# Run a hybrid search; each result prints its score, indexed paper ID, and title.
 python scripts/build_index.py --query "models for visual perception"
 
-# 5. Optional: analyze an indexed paper with Groq and Gemini fallback
-python scripts/analyze_paper.py --paper-id 2609.36380
+# 5. Copy an ID from those results and paste it at the prompt.
+read -r -p "Indexed paper ID: " PAPER_ID
+python scripts/analyze_paper.py --paper-id "$PAPER_ID"
 
 # Ask a focused question about that paper
-python scripts/analyze_paper.py --paper-id 2609.36380 --question "What is its main contribution and evidence?"
+python scripts/analyze_paper.py --paper-id "$PAPER_ID" --question "What is its main contribution and evidence?"
 
 # 6. Optional: chat with a paper; follow-up turns reuse this session's history
-python scripts/chat_paper.py --paper-id 2609.36380
+python scripts/chat_paper.py --paper-id "$PAPER_ID"
 
 # For specific paper_id search
-python -c "from src.vectorstore import FaissVectorStore; s=FaissVectorStore().load(); r=s.search('What approach does this paper use for 3D scene reconstruction?', top_k=5, search_mode='hybrid', paper_id='2609.36380'); [print(x.chunk.paper_id, x.chunk.section, x.chunk.text[:100]) for x in r]"
+python -c "import sys; from src.vectorstore import FaissVectorStore; s=FaissVectorStore().load(); r=s.search('What approach does this paper use?', top_k=5, search_mode='hybrid', paper_id=sys.argv[1]); [print(x.chunk.paper_id, x.chunk.section, x.chunk.text[:100]) for x in r]" "$PAPER_ID"
 
-# Use --rebuild after changing/removing paper data or chunking settings
+# Use --rebuild when switching embedding models
 python scripts/build_index.py --rebuild
 
 # 7. Launch the app (Stage 7)
@@ -56,14 +63,16 @@ range, but downloads and parses PDFs only for the top `--top` papers by Hugging
 Face upvotes (`10` by default). Papers with positive upvotes are selected first,
 ordered by vote count and then ID. If fewer than `--top` unprocessed, upvoted
 papers are available, the remaining slots are filled by the newest matching papers.
-When `--keyword` is provided, the feed is filtered case-insensitively by substring
-matches in each paper's title or abstract before ranking and cataloging. Without
+When `--keyword` is provided, every whole-word term must appear in the combined
+title and abstract, in any order and ignoring case. For example, `computer vision`
+matches “vision on a computer” but not “computer visionaries” alone. This same
+filter applies to **Browse Daily Papers**, not **Search by topic**. Without
 it, all papers are eligible. Use `--no-pdf` for metadata-only ingestion.
 
-Indexing is incremental by default: papers already represented in the existing
-FAISS metadata are skipped before chunking and embedding. Use
-`python scripts/build_index.py --rebuild` to recreate the index when paper text,
-metadata, or chunking settings have changed.
+Indexing compares each requested paper's current chunks with its stored chunks.
+When an abstract-only paper gains parsed full text, the next index run replaces
+that paper's chunks. Unchanged papers keep their embeddings. Use
+`python scripts/build_index.py --rebuild` when changing embedding models.
 
 Search combines FAISS semantic rankings with BM25 keyword rankings using
 reciprocal rank fusion (RRF). This supports both conceptual queries and exact
@@ -91,11 +100,23 @@ references. The bounded in-memory cache keeps up to six turns per session and
 128 least-recently-used sessions; sessions are cleared when the process exits.
 Enter `/exit` to end the chat.
 
-Stage 7 opens on the **Ingest papers** workflow. Enter topic keywords and choose
-an inclusive date range (the end date defaults to today and is fixed; the start
-date defaults to 30 days earlier and can be changed) to fetch the top five
-matching Hugging Face Daily Papers. Results can be ranked by votes (with newest
-papers filling any remaining slots, as in Stage 1) or by latest date. Select one
+In **Find papers on HF**, **Search by topic** makes one HF Papers search request
+for up to five results in **HF search order** by default. Leave **Published from**
+blank for no lower date limit, or select a start date to include papers published
+from that day through today. **Published through (today)** is fixed and cannot be edited.
+Choosing a start date or **Most upvoted** requests up to 20 topic candidates instead.
+The app filters by publication date first, then shows up to five eligible papers.
+**Most upvoted** sorts by descending HF votes and keeps HF search order for ties.
+This is not an exhaustive date or popularity search across the Hub. Topic search
+does not require every query word to appear. Selecting results does
+not repeat the search. Only submitted selections are downloaded and indexed.
+
+Alternatively, choose **Browse Daily Papers** to search an inclusive range of HF feature dates and rank
+up to five matching Daily Papers by HF votes, latest feature date, or **Most cited**.
+Most cited uses lifetime citation counts from Semantic Scholar, not HF upvotes.
+Leave topic keywords blank in this mode to include all papers in the range.
+Papers without a known count are excluded; a known zero is eligible. If needed,
+set the optional `SEMANTIC_SCHOLAR_API_KEY` environment variable for API access. Select one
 or all results and submit to download/parse PDFs and incrementally add chunks and
 embeddings to FAISS. The UI also provides paper details, grounded analysis, and
 paper-scoped follow-up chat with source references. Use the sidebar to switch
@@ -115,18 +136,40 @@ src/
 ├── ingestion/         # HF feed fetch, PDF download & parse, dedup
 ├── processing/        # Chunking and text normalization
 ├── embedding.py       # Sentence Transformers wrapper
+├── indexing.py        # Build or incrementally update the paper index
+├── paper_management.py # Remove a paper and its local data
 ├── vectorstore.py     # FAISS build / persist / load and semantic/hybrid search
 ├── generation/        # Groq/Gemini provider fallback and grounded analysis 
 ├── chat/              # LangChain paper-scoped follow-up chat 
-└── evaluation/        # Metrics and test cases 
+└── evaluation/        # Planned: metrics and test cases (Stage 9)
 
 app/                   # Streamlit UI 
-scripts/               # CLI ops: ingest, build_index, evaluate
+scripts/               # Available: ingest.py, build_index.py, analyze_paper.py, chat_paper.py
+                       # Planned: evaluate.py (Stage 9)
 data/
 ├── raw/               # Downloaded PDFs 
 ├── parsed/            # Extracted JSON 
 └── index/             # FAISS index files 
 ```
+
+## Limitations
+
+Use **Open** for unresolved issues, **In progress** once work begins, and
+**Verified** after a check through the affected workflow passes.
+
+| Priority | Issue | Fix and verification | Status |
+|---|---|---|---|
+| High | Users previously had to match every topic term to find HF papers. | **Search by topic** now uses native HF results without the app’s whole-word filter. A live search returned five papers; strict matching remains available in **Browse Daily Papers**. | Verified |
+| High | Topic search lacked publication-date and popularity controls. | Accepted: optional start date through today, with optional upvote sorting. Checked inclusive boundaries, exclusion of out-of-range hits, and HF ordering for tied votes. | Verified |
+| High | Native HF ordering can surface tangential papers; upvotes measure popularity, not topic fit. | Evaluate a paraphrase, a focused paper against a popular passing mention, and an unrelated query. A local relevance reranker and a no-confident-match check are not implemented. | Open |
+| High | Embedding truncation: a 512-word chunk can exceed MiniLM’s 256-token input limit. | Chunk with the embedding model’s tokenizer. Verify that the end of each chunk fits without truncation, including special tokens. | Open |
+| High | Incremental indexing previously skipped papers that gained full text. | [Regression test](tests/test_incremental_index.py): new and edited full text becomes searchable, unrelated vectors stay unchanged, and an unchanged run writes no chunks. | Verified |
+| High | Page citations point to a section’s first page even when the evidence occurs later. | Preserve page offsets during chunking. Check a passage on a later page and one spanning a page break. | Open |
+| High | Filtered semantic and hybrid search could miss eligible abstracts outside the global candidate pool. | Apply metadata filters before FAISS ranking. [Regression tests](tests/test_filtered_search.py) cover both modes, a specific paper, and no matches. | Verified |
+| Medium | Blank or image-only PDFs can be marked as full text despite having no usable extracted text. | Check extracted text before marking success. Test that an unreadable PDF remains abstract-only unless OCR recovers usable text. | Open |
+| Medium | Generated answers include references without checking that citation labels are valid or that the evidence supports the claims. | Validate references, link to sources, and flag insufficient evidence. Test an invalid label and an unsupported claim. | Open |
+| Medium | Separate writes to FAISS and chunk metadata can leave mismatched files after an interruption or concurrent update. | Publish locked, versioned snapshots atomically and check vector and metadata counts. Test interrupted and concurrent saves. | Open |
+| Medium | The declared Streamlit minimum may not support all component parameters used by the UI. | Test the main UI workflows at the declared minimum and pin or raise the dependency to a verified version. | Open |
 
 ## Stage Roadmap
 

@@ -24,32 +24,6 @@ def _storage_stem(paper_id: str) -> str:
     return stem
 
 
-def _remove_paper_chunks(store: FaissVectorStore, paper_id: str) -> int:
-    remove_indices = [
-        index for index, chunk in enumerate(store.chunks)
-        if chunk.paper_id == paper_id
-    ]
-    if not remove_indices:
-        return 0
-    if store.index is None:
-        raise RuntimeError("Cannot remove paper chunks because the vector index is missing")
-
-    import numpy as np
-
-    removed_count = store.index.remove_ids(np.asarray(remove_indices, dtype="int64"))
-    if removed_count != len(remove_indices):
-        raise RuntimeError(
-            f"FAISS removed {removed_count} vectors; expected {len(remove_indices)}"
-        )
-    removed = set(remove_indices)
-    store.chunks = [
-        chunk for index, chunk in enumerate(store.chunks)
-        if index not in removed
-    ]
-    store._refresh_lexical_index()
-    return removed_count
-
-
 def delete_paper_data(paper_id: str) -> PaperDeletionReport:
     """Remove a paper from the vector index/catalog and delete local files."""
     catalog = load_catalog()
@@ -65,7 +39,7 @@ def delete_paper_data(paper_id: str) -> PaperDeletionReport:
     report = PaperDeletionReport()
     if index_file.exists():
         store = FaissVectorStore().load()
-        report.removed_chunks = _remove_paper_chunks(store, paper_id)
+        report.removed_chunks = store.remove_papers({paper_id})
         if report.removed_chunks:
             store.save()
 

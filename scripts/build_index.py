@@ -23,7 +23,8 @@ def main() -> None:
         sys.exit(str(exc))
     if report.added_chunks:
         print(
-            f"Added {report.added_chunks} chunks for {report.added_papers} papers; "
+            f"Wrote {report.added_chunks} chunks ({report.added_papers} new papers, "
+            f"{report.updated_papers} updated); "
             f"index now has {report.total_chunks} chunks across {report.total_papers} papers"
         )
     else:

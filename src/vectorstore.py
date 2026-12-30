@@ -1,7 +1,7 @@
 """
 src/vectorstore.py — Stage 3
 FAISS index (inner product on normalized vectors = cosine) + JSON chunk metadata.
-Filters (paper_id, date range, chunk_type) are applied after search with over-fetch.
+Filters (paper_id, date range, chunk_type) restrict candidates before ranking.
 Keep this small interface so Weaviate/Pinecone can be swapped in later.
 """
 
@@ -13,6 +13,7 @@ from datetime import date
 from functools import lru_cache
 
 import faiss
+import numpy as np
 
 from src.config import settings
 from src.models import Chunk, RetrievedChunk
@@ -87,6 +88,18 @@ class FaissVectorStore:
         (settings.index_dir / "chunks.json").write_text(
             json.dumps([c.model_dump(mode="json") for c in self.chunks]))
 
+    def remove_papers(self, paper_ids: set[str]) -> int:
+        """Remove matching rows; IndexFlatIP compacts survivors in their original order."""
+        rows = np.asarray([i for i, chunk in enumerate(self.chunks)
+                           if chunk.paper_id in paper_ids], dtype=np.int64)
+        if not len(rows):
+            return 0
+        if self.index is None or self.index.remove_ids(rows) != len(rows):
+            raise RuntimeError("Could not remove all matching paper vectors")
+        self.chunks = [chunk for chunk in self.chunks if chunk.paper_id not in paper_ids]
+        self._refresh_lexical_index()
+        return len(rows)
+
     def load(self) -> "FaissVectorStore":
         self.index = faiss.read_index(str(settings.index_dir / "papers.faiss"))
         raw = json.loads((settings.index_dir / "chunks.json").read_text())
@@ -107,14 +120,22 @@ class FaissVectorStore:
         if search_mode in {"hybrid", "semantic"} and self.index is not None and fetch:
             from src.embedding import embed
 
+            params = None
+            if any((paper_id, start_date, end_date, chunk_type)):
+                eligible = np.array([
+                    i for i, chunk in enumerate(self.chunks)
+                    if self._matches_filters(chunk, paper_id, start_date, end_date, chunk_type)
+                ], dtype=np.int64)
+                if not eligible.size:
+                    return []
+                params = faiss.SearchParameters(sel=faiss.IDSelectorBatch(eligible))
+                fetch = min(fetch, len(eligible))
             q = embed([query])
-            scores, ids = self.index.search(q, fetch)
+            scores, ids = self.index.search(q, fetch, params=params)
             semantic = [
                 (int(i), float(score))
                 for score, i in zip(scores[0], ids[0])
-                if i >= 0 and self._matches_filters(
-                    self.chunks[int(i)], paper_id, start_date, end_date, chunk_type
-                )
+                if i >= 0
             ]
 
         keyword = []

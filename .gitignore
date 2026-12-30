@@ -1,6 +1,8 @@
 .env*
 !.env.example
 .venv/
+.vscode/settings.json
+.pytest_cache/
 recommender/
 __pycache__/
 *.py[cod]

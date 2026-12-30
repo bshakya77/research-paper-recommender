@@ -48,6 +48,27 @@ def fetch_daily_papers_for_date(feed_date: date, timeout: int = 30) -> list[Pape
     return papers
 
 
+def fetch_topic_papers(query: str, limit: int = 5) -> list[Paper]:
+    """Return a bounded candidate pool in HF search order."""
+    query = query.strip()
+    if not query:
+        raise ValueError("Enter a search topic")
+    response = requests.get(
+        "https://huggingface.co/api/papers/search", params={"q": query, "limit": limit},
+        headers=_headers(), timeout=30,
+    )
+    response.raise_for_status()
+    papers = {}
+    for item in response.json()[:limit]:
+        published = item["paper"].get("publishedAt")
+        if not published:
+            continue
+        paper = _normalize(item, date.fromisoformat(published[:10]))
+        if paper:
+            papers.setdefault(paper.paper_id, paper)
+    return list(papers.values())
+
+
 def fetch_daily_papers(days: int = 7, end_date: date | None = None) -> list[Paper]:
     """Fetch papers for the last `days` days (inclusive of end_date). Failed days are skipped."""
     end_date = end_date or date.today()
