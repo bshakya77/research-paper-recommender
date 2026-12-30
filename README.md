@@ -114,13 +114,23 @@ references. The bounded in-memory cache keeps up to six turns per session and
 128 least-recently-used sessions; sessions are cleared when the process exits.
 Enter `/exit` to end the chat.
 
-In **Find papers on HF**, **Search by topic** makes one HF Papers search request
-for up to five results in **HF search order** by default. Leave **Published from**
-blank for no lower date limit, or select a start date to include papers published
+In **Find papers on HF → Search by topic**, choose how to order the results:
+
+| Option | What it does | When to use it |
+|---|---|---|
+| **Most relevant** (default) | Ranks titles and abstracts by similarity to your query, ignoring upvotes. It can return no confident match. | “Which papers are actually about my topic?” |
+| **HF search order** | Preserves Hugging Face’s order without local reranking or a relevance cutoff. | “What did HF return, including papers the app might filter out?” |
+| **Most upvoted** | Sorts topic candidates by community upvotes, keeping HF order for ties. Votes measure popularity, not citations or topic relevance. | “Which of these papers got the most community interest?” |
+
+All three modes make one request and show up to five results after filtering by
+publication date. **Most relevant** and **Most upvoted** request up to 20 candidates.
+**HF search order** requests five by default, or up to 20 with a start date.
+**Most relevant** uses MiniLM embeddings by default to compare your query with each
+paper: **score = 0.60 × query–title cosine similarity + 0.40 × query–abstract cosine similarity**.
+Scores below 0.35 are filtered out; the score is not a probability.
+
+Leave **Published from** blank for no lower date limit, or select a start date to include papers published
 from that day through today. **Published through (today)** is fixed and cannot be edited.
-Choosing a start date or **Most upvoted** requests up to 20 topic candidates instead.
-The app filters by publication date first, then shows up to five eligible papers.
-**Most upvoted** sorts by descending HF votes and keeps HF search order for ties.
 This is not an exhaustive date or popularity search across the Hub. Topic search
 does not require every query word to appear. Selecting results does
 not repeat the search. Only submitted selections are downloaded and indexed.
@@ -175,7 +185,7 @@ Use **Open** for unresolved issues, **In progress** once work begins, and
 |---|---|---|---|
 | High | Users previously had to match every topic term to find HF papers. | **Search by topic** now uses native HF results without the app’s whole-word filter. A live search returned five papers; strict matching remains available in **Browse Daily Papers**. | Verified |
 | High | Topic search lacked publication-date and popularity controls. | Accepted: optional start date through today, with optional upvote sorting. Checked inclusive boundaries, exclusion of out-of-range hits, and HF ordering for tied votes. | Verified |
-| High | Native HF ordering can surface tangential papers; upvotes measure popularity, not topic fit. | Evaluate a paraphrase, a focused paper against a popular passing mention, and an unrelated query. A local relevance reranker and a no-confident-match check are not implemented. | Open |
+| High | Native HF ordering can surface tangential papers; upvotes measure popularity, not topic fit. | Local semantic reranking and a similarity cutoff. Checked paraphrase, popular passing mention, unrelated query, and a live HF search. [UI regression](tests/test_topic_relevance.py) checks date filtering and abstention. Ranking is limited to the retrieved pool. | Verified |
 | High | Word-based chunks could exceed MiniLM’s input limit, hiding evidence near the end. | [Token-window tests](tests/test_token_chunks.py) cover abstracts and full text. A legacy-index upgrade with MiniLM kept every passage within 256 tokens and retrieved the tail evidence first for a related query. | Verified |
 | High | Incremental indexing previously skipped papers that gained full text. | [Regression test](tests/test_incremental_index.py): new and edited full text becomes searchable, unrelated vectors stay unchanged, and an unchanged run writes no chunks. | Verified |
 | High | Page citations previously pointed to the section’s first page. | [PDF-to-chat test](tests/test_page_citations.py) verifies a later page and a passage spanning two pages in the Sources display. Incremental indexing upgrades older multi-page parses when the local PDF is available; without it, an older parse can only supply the section range. | Verified |

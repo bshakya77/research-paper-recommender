@@ -434,8 +434,8 @@ def _render_hf_ingestion() -> None:
     topic = mode == "Search by topic"
     report_key = f"hf_search_report_{mode}"
     if topic:
-        st.caption("HF chooses topic candidates. With a date filter or upvote sort, we consider "
-                   "up to 20 candidates and show up to five. Upvotes measure popularity, not relevance.")
+        st.caption("Most relevant compares your topic with titles and abstracts from up to "
+                   "20 HF candidates and shows up to five matches. Upvotes measure popularity, not relevance.")
     else:
         st.caption("Dates filter when HF featured a paper. All entered keywords must match. "
                    "For Most cited, leave keywords blank to compare lifetime Semantic Scholar counts across the range.")
@@ -443,7 +443,7 @@ def _render_hf_ingestion() -> None:
     with st.form("hf_paper_search"):
         keyword = st.text_input("Topic keywords", placeholder="e.g. visual perception")
         if topic:
-            topic_order = st.radio("Order topic results by", ["HF search order", "Most upvoted"],
+            topic_order = st.radio("Order topic results by", ["Most relevant", "HF search order", "Most upvoted"],
                                    horizontal=True)
             today = date.today()
             from_col, through_col = st.columns(2)
@@ -480,12 +480,18 @@ def _render_hf_ingestion() -> None:
                         from src.ingestion.hf_feed import fetch_topic_papers
 
                         upvotes = topic_order == "Most upvoted"
-                        hits = fetch_topic_papers(keyword, limit=20 if published_from or upvotes else 5)
+                        rerank = topic_order == "Most relevant"
+                        hits = fetch_topic_papers(keyword, limit=20 if published_from or upvotes or rerank else 5)
                         matched = [p for p in hits if p.published_date <= today and
                                    (published_from is None or p.published_date >= published_from)]
-                        if upvotes:
+                        eligible_count = len(matched)
+                        if rerank:
+                            from src.ingestion.topic_relevance import rank_by_topic
+
+                            matched = rank_by_topic(keyword, matched)
+                        elif upvotes:
                             matched.sort(key=lambda p: p.hf_votes, reverse=True)
-                        report = PaperSearchReport(matched[:5], len(hits), len(matched), [])
+                        report = PaperSearchReport(matched[:5], len(hits), eligible_count, [])
                         st.session_state["hf_topic_order"] = topic_order
                     else:
                         report = search_daily_papers(
@@ -513,7 +519,7 @@ def _render_hf_ingestion() -> None:
     if report is None:
         return
     st.caption(
-        f"{report.fetched_count} HF topic candidates · {report.matched_count} eligible · "
+        f"{report.fetched_count} HF topic candidates · {report.matched_count} within dates · "
         f"showing {len(report.papers)} · {st.session_state.get('hf_topic_order', 'HF search order')}" if topic else
         f"Fetched {report.fetched_count} feed entries · "
         f"{report.matched_count} distinct papers matched · showing {len(report.papers)}"
@@ -527,6 +533,10 @@ def _render_hf_ingestion() -> None:
         if not report.papers:
             return
     if not report.papers:
+        if topic and report.matched_count and st.session_state.get("hf_topic_order") == "Most relevant":
+            st.info("No confident topic match among these candidates. Try different keywords "
+                    "or choose HF search order to browse without the relevance cutoff.")
+            return
         st.info("No matching papers in the retrieved HF topic candidates." if topic else
                 "No papers matched all topic terms in that date range.")
         return
