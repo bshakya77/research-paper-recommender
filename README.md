@@ -2,6 +2,8 @@
 
 A RAG-based application for discovering, analyzing, and chatting with recent AI/ML research papers from Hugging Face Daily Papers.
 
+**Public app:** [Research Paper Recommender · Streamlit](https://research-paper-recommender-dfy8m567tlcdd7cvqtmtub.streamlit.app/)
+
 ## System Architecture
 
 ![Research Paper Recommender updated architecture](docs/images/research-paper-recommender-architecture-v2.png)
@@ -67,52 +69,26 @@ python scripts/build_index.py --rebuild
 streamlit run app/main.py
 ```
 
-The ingestion command keeps metadata for all distinct papers returned in the date
-range, but downloads and parses PDFs only for the top `--top` papers by Hugging
-Face upvotes (`10` by default). Papers with positive upvotes are selected first,
-ordered by vote count and then ID. If fewer than `--top` unprocessed, upvoted
-papers are available, the remaining slots are filled by the newest matching papers.
-When `--keyword` is provided, every whole-word term must appear in the combined
-title and abstract, in any order and ignoring case. For example, `computer vision`
-matches “vision on a computer” but not “computer visionaries” alone. This same
-filter applies to **Browse Daily Papers**, not **Search by topic**. Without
-it, all papers are eligible. Use `--no-pdf` for metadata-only ingestion.
+### Key workflow stages
 
-Indexing compares each requested paper's current chunks with its stored chunks.
-When an abstract-only paper gains parsed full text, the next index run replaces
-that paper's chunks. Unchanged papers keep their embeddings. Use
-`python scripts/build_index.py --rebuild` when changing embedding models.
-
-Titles with abstracts and full-text sections are split using the embedding model's
-tokenizer. The default window is 240 content tokens with a 64-token overlap;
-larger configured windows are capped to leave room for the model's special tokens.
-Run the normal incremental index command to update older oversized passages.
-
-Search combines FAISS semantic rankings with BM25 keyword rankings using
-reciprocal rank fusion (RRF). This supports both conceptual queries and exact
-technical terms. Call `FaissVectorStore.search(..., search_mode="semantic")` or
-`search_mode="keyword"` to use one ranking method on its own; the default is
-`search_mode="hybrid"`.
-
-- `Semantic` ranks by embedding similarity.
-- `Hybrid` combines semantic and keyword (BM25) rankings.
-- `Keyword` uses BM25 alone.
-
-Stage 5 analysis uses Groq as the primary provider and uses Gemini when Groq's
-key is missing or Groq encounters rate limits, connection/timeouts, and
-transient service errors. At least one provider key must be set. Configure:
-`GROQ_API_KEY`, `GROQ_MODEL_ID`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), and
-`GEMINI_MODEL_ID` (or `GOOGLE_MODEL_ID`) in `.env`. It retrieves evidence only
-from the requested paper and returns the analysis with paper, section, and page
-references plus the provider/model used. Authentication, permission, and
-unrelated request errors are surfaced; a Groq `model_not_found` error triggers
-Gemini fallback. The paper must already exist in the catalog and vector index.
-
-Stage 6 provides LangChain follow-up chat through `scripts/chat_paper.py`. Each
-turn retrieves fresh hybrid evidence from the selected paper and returns source
-references. The bounded in-memory cache keeps up to six turns per session and
-128 least-recently-used sessions; sessions are cleared when the process exits.
-Enter `/exit` to end the chat.
+1. **Ingest:** Keep metadata for all distinct papers in the date range, then
+   download and parse only the top `--top` papers by upvotes (default `10`).
+   Remaining slots use the newest matching papers. `--keyword` applies a
+   case-insensitive whole-word title/abstract filter to **Browse Daily Papers**;
+   `--no-pdf` performs metadata-only ingestion.
+2. **Index:** Update only changed papers and replace chunks when full text becomes
+   available. Unchanged embeddings are preserved. Use `--rebuild` after changing
+   the embedding model.
+3. **Chunk:** Split abstracts and full text with the embedding tokenizer using a
+   default 240-token window and 64-token overlap.
+4. **Search:** Combine FAISS semantic and BM25 keyword rankings with RRF.
+   `semantic` uses embeddings, `keyword` uses BM25, and `hybrid` (default) uses
+   both.
+5. **Analysis:** Use Groq first and Gemini as fallback for retryable failures.
+   Analysis retrieves evidence only from the selected paper and returns page,
+   section, provider, and model references. At least one provider key is required.
+6. **Chat:** LangChain follow-up chat retrieves fresh evidence for each turn.
+   Sessions keep up to six turns and 128 in-memory sessions; use `/exit` to end.
 
 In **Find papers on HF → Search by topic**, choose how to order the results:
 
@@ -122,34 +98,23 @@ In **Find papers on HF → Search by topic**, choose how to order the results:
 | **HF search order** | Preserves Hugging Face’s order without local reranking or a relevance cutoff. | “What did HF return, including papers the app might filter out?” |
 | **Most upvoted** | Sorts topic candidates by community upvotes, keeping HF order for ties. Votes measure popularity, not citations or topic relevance. | “Which of these papers got the most community interest?” |
 
-All three modes make one request and show up to five results after filtering by
-publication date. **Most relevant** and **Most upvoted** request up to 20 candidates.
-**HF search order** requests five by default, or up to 20 with a start date.
-**Most relevant** uses MiniLM embeddings by default to compare your query with each
-paper: **score = 0.60 × query–title cosine similarity + 0.40 × query–abstract cosine similarity**.
-Scores below 0.35 are filtered out; the score is not a probability.
+Each topic-search mode makes one HF request and displays up to five results.
+**Most relevant** and **Most upvoted** retrieve up to 20 candidates; **HF search
+order** retrieves five by default or up to 20 when a start date is selected.
+Most relevant uses MiniLM title/abstract similarity and filters scores below 0.35.
 
-Leave **Published from** blank for no lower date limit, or select a start date to include papers published
-from that day through today. **Published through (today)** is fixed and cannot be edited.
-This is not an exhaustive date or popularity search across the Hub. Topic search
-does not require every query word to appear. Selecting results does
-not repeat the search. Only submitted selections are downloaded and indexed.
+Use **Published from** to apply an optional lower date bound; results always end
+at today. Topic search is not an exhaustive Hub search and does not require every
+query word to appear. Only selected results are downloaded and indexed.
 
-Alternatively, choose **Browse Daily Papers** to search an inclusive range of HF feature dates and rank
-up to five matching Daily Papers by HF votes, latest feature date, or **Most cited**.
-Most cited uses lifetime citation counts from Semantic Scholar, not HF upvotes.
-Leave topic keywords blank in this mode to include all papers in the range.
-Papers without a known count are excluded; a known zero is eligible. If needed,
-set the optional `SEMANTIC_SCHOLAR_API_KEY` environment variable for API access. Select one
-or all results and submit to download/parse PDFs and incrementally add chunks and
-embeddings to FAISS. The UI also provides paper details, grounded analysis, and
-paper-scoped follow-up chat with source references. Use the sidebar to switch
-between workflows. `Reload paper index` refreshes an index rebuilt while the UI
-process is running.
+Use **Browse Daily Papers** for an inclusive HF feature-date range. Results can be
+ranked by votes, latest feature date, or lifetime Semantic Scholar citations.
+Leave keywords blank to include all papers. Selected papers are parsed and added
+incrementally to FAISS. The sidebar switches workflows, and `Reload paper index`
+refreshes the current index.
 
-In **Paper workspace**, select an indexed paper and choose **Delete selected
-paper** beside its links. After confirmation, the app removes the paper's FAISS
-embeddings and chunks, catalog entry, parsed text, and downloaded PDF if present.
+In **Paper workspace**, **Delete selected paper** removes the paper's embeddings,
+chunks, catalog entry, parsed text, and downloaded PDF after confirmation.
 
 ## Project Structure
 
@@ -175,6 +140,7 @@ data/
 └── index/             # FAISS index files 
 ```
 
+<!--
 ## Limitations
 
 Use **Open** for unresolved issues, **In progress** once work begins, and
@@ -193,6 +159,7 @@ Use **Open** for unresolved issues, **In progress** once work begins, and
 | Medium | A valid citation number does not guarantee the passage supports the claim. | Analysis and chat now check numeric citations against the current answer’s evidence, flag invalid labels and uncited answers, and link to the source when available (PDF links open at the passage’s first page). [Regression tests](tests/test_page_citations.py) cover invalid labels and page links. Claim-support and evidence-sufficiency checks remain open. | In progress |
 | Medium | Separate writes could leave search vectors out of sync with paper and page metadata. | Index updates and deletions now share a writer lock. Vectors and metadata are published together in a versioned snapshot and their counts are checked. Existing indexes remain readable and migrate on the next index write, without re-embedding unchanged papers. [Regression tests](tests/test_index_snapshot.py) cover failed publication, overlapping builds, deletion, and legacy migration. | Verified |
 | Medium | The previous Streamlit minimum allowed untested UI component APIs. | Pinned Streamlit to 1.66.1. Offline UI tests cover [HF topic search](tests/test_topic_relevance.py) and [navigation through a populated Paper workspace and Discover](tests/test_workspace_navigation.py). | Verified |
+-->
 
 ## Evaluation Suite
 
@@ -237,30 +204,6 @@ python scripts/evaluate.py --cases evaluation/cases.json
 | 6 | LangChain paper-scoped follow-up chat with bounded memory | ✅ Implemented |
 | 7 | Streamlit UI | ✅ Implemented |
 | 8 | Evaluation suite | ✅ Done |
-| 9 | Staging deployment + monitoring | 🔜 Next |
-| 10 | Public beta deployment + documentation | 🔜 Next |
+| 9 | Staging deployment + monitoring | ✅ Done |
+| 10 | Documentation | ✅ Done |
 
-## Deployment
-
-The application is deployable as a Streamlit app. The recommended first public
-target is **Streamlit Community Cloud**.
-
-1. Push this repository to GitHub, including `data/papers.json`, the generated
-   files under `data/index/` and `data/parsed/`, and the application source.
-   Large downloaded PDFs under `data/raw/` remain local and are intentionally
-   excluded from Git.
-2. Create a new app in Streamlit Community Cloud using `app/main.py` as the
-   entry point and the repository's `main` branch.
-3. Add the secrets `GROQ_API_KEY` and `GEMINI_API_KEY` in the app settings.
-   `HF_API_TOKEN` is optional for public Hugging Face endpoints. The app can
-   load the indexed corpus without LLM secrets, but analysis and paper chat
-   require at least one configured provider.
-4. After deployment, verify the **Find papers on HF**, **Paper workspace**, and
-   **Discover** workflows against the public URL before calling the deployment
-   a beta release.
-
-The expected Streamlit entry point is:
-
-```text
-app/main.py
-```
