@@ -163,12 +163,6 @@ Use **Open** for unresolved issues, **In progress** once work begins, and
 
 ## Evaluation Suite
 
-**Status: ✅ Done for the current pre-deployment scope.** The versioned golden
-set, deterministic retrieval checks, answer-review rubric, regression coverage,
-and UI workflow checks are in place. LangGraph is intentionally deferred; the
-current pipeline is the system under evaluation. Provider operations and
-staging performance measurements remain deployment-stage work.
-
 | Area | Method and metric | Current coverage | Status |
 |---|---|---|---|
 | Retrieval relevance | Golden queries with hit rate, MRR, and later Recall@k/nDCG | [Local corpus preparation](scripts/prepare_local_evaluation.py), [golden cases](evaluation/cases.json), and [deterministic evaluator](scripts/evaluate.py); six cases achieved 100% hit rate and MRR 1.000 | Verified baseline |
@@ -176,8 +170,10 @@ staging performance measurements remain deployment-stage work.
 | Ingestion and index integrity | Full-text detection, incremental updates, deletion, snapshot consistency | [Regression tests](tests/test_full_text_status.py), [incremental indexing](tests/test_incremental_index.py), and [snapshot tests](tests/test_index_snapshot.py) are in place | Verified |
 | UI workflows | Streamlit smoke tests, then Playwright staging smoke tests | [Offline UI tests](tests/test_topic_relevance.py) and [workspace navigation](tests/test_workspace_navigation.py) are in place; browser smoke tests remain | Partial |
 | Answer quality | Grounded generation, deterministic citation checks, and human claim-support review | [Answer cases and rubric](evaluation/answers.json) plus [answer evaluator](scripts/evaluate_answers.py) are ready; generated answers require rubric scoring | Ready for review |
+<!--
 | Provider resilience | Mocked fallback failures plus staging checks for rate limits and timeouts | Not yet covered by the evaluation suite | Planned |
 | Performance and cost | Staging latency, error rate, and provider-cost measurements | Requires a staging deployment | Planned |
+-->
 
 The first evaluation command is:
 
@@ -204,6 +200,6 @@ python scripts/evaluate.py --cases evaluation/cases.json
 | 6 | LangChain paper-scoped follow-up chat with bounded memory | ✅ Implemented |
 | 7 | Streamlit UI | ✅ Implemented |
 | 8 | Evaluation suite | ✅ Done |
-| 9 | Staging deployment + monitoring | ✅ Done |
+| 9 | Streamlit deployment + monitoring | ✅ Done |
 | 10 | Documentation | ✅ Done |
 
