@@ -39,3 +39,14 @@ def test_empty_and_paper_scoped_search(store):
     assert store.search("query", paper_id="missing") == []
     results = store.search("query", paper_id="22", search_mode="semantic")
     assert [result.chunk.paper_id for result in results] == ["22"]
+
+
+def test_paper_evidence_uses_pdf_or_abstract_fallback(store):
+    # Give paper 23 a PDF passage which shares no words with the query.
+    store.chunks[0].paper_id = "23"
+    store.chunks[0].text = "The evaluation used twelve sites."
+    store._refresh_lexical_index()
+    hits = store.search_paper_evidence("document", "23", top_k=3)
+    assert [hit.chunk.text for hit in hits] == ["The evaluation used twelve sites."]
+    hits = store.search_paper_evidence("document", "22", top_k=3)
+    assert [(hit.chunk.paper_id, hit.chunk.chunk_type) for hit in hits] == [("22", "abstract")]

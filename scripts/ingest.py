@@ -10,9 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.config import settings
 from src.ingestion.deduplicator import deduplicate, load_catalog, save_catalog
 from src.ingestion.hf_feed import fetch_daily_papers
-from src.ingestion.pdf_downloader import download_pdf
-from src.ingestion.pdf_parser import parse_pdf, save_parsed
-from src.ingestion.workflow import matches_keyword, rank_papers
+from src.ingestion.pdf_parser import load_parsed
+from src.ingestion.workflow import ingest_pdf, matches_keyword, rank_papers, update_full_text_status
 
 
 def main() -> None:
@@ -48,6 +47,8 @@ def main() -> None:
         else:
             catalog[p.paper_id].hf_votes = max(catalog[p.paper_id].hf_votes, p.hf_votes)
             p.hf_votes = catalog[p.paper_id].hf_votes
+        stored = catalog[p.paper_id]
+        update_full_text_status(stored, load_parsed(p.paper_id))
 
     pending = [p for p in papers if not catalog[p.paper_id].full_text_available]
     top_papers = rank_papers(pending, args.top, ranking="votes")
@@ -69,14 +70,9 @@ def main() -> None:
     for p in papers:
         stored_paper = catalog[p.paper_id]
         if not args.no_pdf and p.paper_id in selected_ids:
-            pdf = download_pdf(stored_paper)
-            if pdf:
-                try:
-                    save_parsed(parse_pdf(pdf, stored_paper.paper_id, stored_paper.title))
-                    stored_paper.full_text_available = True
-                    stored_paper.full_text_error = None
-                except Exception as e:  # record, don't crash the batch
-                    stored_paper.full_text_error = f"parse_error: {e}"
+            ingest_pdf(stored_paper)
+            if not stored_paper.full_text_available:
+                print(f"{p.paper_id}: {stored_paper.full_text_error}")
 
     save_catalog(catalog)
     missing = [paper_id for paper_id in selected_ids if not catalog[paper_id].full_text_available]

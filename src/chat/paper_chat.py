@@ -12,6 +12,7 @@ from langchain_core.runnables import RunnableLambda
 
 from src.chat.provider_messages import to_provider_messages
 from src.config import settings
+from src.generation.citations import resolve_citations
 from src.generation.router import GenerationResponse, generate_messages
 from src.ingestion.deduplicator import load_catalog
 from src.models import EvidenceRef, PaperChatResponse
@@ -132,11 +133,10 @@ def chat_with_paper(paper_id: str, question: str, session_id: str | None = None,
     session = _sessions.get_or_create(session_id, paper_id)
     with session.lock:
         retrieval_query = _history_aware_query(session.messages, question)
-        retrieved = get_vectorstore().search(
+        retrieved = get_vectorstore().search_paper_evidence(
             retrieval_query,
             top_k=top_k or settings.top_k_retrieval,
             paper_id=paper_id,
-            search_mode="hybrid",
         )
         if not retrieved:
             raise ValueError(
@@ -147,16 +147,11 @@ def chat_with_paper(paper_id: str, question: str, session_id: str | None = None,
         evidence_refs = []
         for number, result in enumerate(retrieved, start=1):
             chunk = result.chunk
+            ref = EvidenceRef.from_chunk(chunk, paper)
             context_blocks.append(
-                f"[{number}] section={chunk.section}; {chunk.page_label}\n{chunk.text}"
+                f"[{number}] section={chunk.section}; {ref.page_label}\n{chunk.text}"
             )
-            evidence_refs.append(EvidenceRef(
-                paper_id=chunk.paper_id,
-                section=chunk.section,
-                page=chunk.page,
-                end_page=chunk.end_page,
-                snippet=chunk.text[:500],
-            ))
+            evidence_refs.append(ref)
 
         result = _build_chat_chain().invoke(
             {
@@ -178,7 +173,7 @@ def chat_with_paper(paper_id: str, question: str, session_id: str | None = None,
         paper_id=paper.paper_id,
         title=paper.title,
         question=question,
-        answer=result["answer"],
+        answer=resolve_citations(result["answer"], evidence_refs),
         provider=result["provider"],
         model=result["model"],
         evidence_refs=evidence_refs,

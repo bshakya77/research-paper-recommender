@@ -1,0 +1,9 @@
+[
+  {
+    "case_id": "topic-001",
+    "query": "replace with a representative research topic",
+    "expected_paper_ids": ["replace-with-an-indexed-paper-id"],
+    "top_k": 5,
+    "search_mode": "hybrid"
+  }
+]

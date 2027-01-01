@@ -7,16 +7,36 @@ Keep this small interface so Weaviate/Pinecone can be swapped in later.
 
 import json
 import math
+import os
 import re
+import tempfile
+import zipfile
 from collections import Counter
 from datetime import date
 from functools import lru_cache
+from pathlib import Path
 
 import faiss
 import numpy as np
+from filelock import FileLock
 
 from src.config import settings
 from src.models import Chunk, RetrievedChunk
+
+
+def index_lock(name: str) -> FileLock:
+    settings.index_dir.mkdir(parents=True, exist_ok=True)
+    return FileLock(str(settings.index_dir / f"{name}.lock"))
+
+
+def index_exists() -> bool:
+    if (settings.index_dir / "snapshot.zip").exists():
+        return True
+    vectors = (settings.index_dir / "papers.faiss").exists()
+    metadata = (settings.index_dir / "chunks.json").exists()
+    if vectors != metadata:
+        raise RuntimeError("Incomplete legacy vector index; rebuild it before updating")
+    return vectors
 
 
 class FaissVectorStore:
@@ -83,10 +103,26 @@ class FaissVectorStore:
         return new_chunks
 
     def save(self) -> None:
+        if self.index is None or self.index.ntotal != len(self.chunks):
+            raise ValueError("Cannot save: vector and chunk counts do not match")
         settings.index_dir.mkdir(parents=True, exist_ok=True)
-        faiss.write_index(self.index, str(settings.index_dir / "papers.faiss"))
-        (settings.index_dir / "chunks.json").write_text(
-            json.dumps([c.model_dump(mode="json") for c in self.chunks]))
+        fd, temporary = tempfile.mkstemp(dir=settings.index_dir, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                with zipfile.ZipFile(stream, "w") as snapshot:
+                    snapshot.writestr("manifest.json", json.dumps({
+                        "version": 1, "count": len(self.chunks),
+                    }))
+                    snapshot.writestr("papers.faiss", faiss.serialize_index(self.index).tobytes())
+                    snapshot.writestr("chunks.json", json.dumps([
+                        chunk.model_dump(mode="json") for chunk in self.chunks
+                    ]))
+                stream.flush()
+                os.fsync(stream.fileno())
+            with index_lock("publication"):
+                os.replace(temporary, settings.index_dir / "snapshot.zip")
+        finally:
+            Path(temporary).unlink(missing_ok=True)
 
     def remove_papers(self, paper_ids: set[str]) -> int:
         """Remove matching rows; IndexFlatIP compacts survivors in their original order."""
@@ -101,11 +137,37 @@ class FaissVectorStore:
         return len(rows)
 
     def load(self) -> "FaissVectorStore":
-        self.index = faiss.read_index(str(settings.index_dir / "papers.faiss"))
-        raw = json.loads((settings.index_dir / "chunks.json").read_text())
-        self.chunks = [Chunk.model_validate(c) for c in raw]
+        with index_lock("publication"):
+            path = settings.index_dir / "snapshot.zip"
+            if path.exists():
+                with zipfile.ZipFile(path) as snapshot:
+                    manifest = json.loads(snapshot.read("manifest.json"))
+                    if manifest["version"] != 1:
+                        raise ValueError("Unsupported index snapshot version")
+                    vectors = np.frombuffer(snapshot.read("papers.faiss"), dtype=np.uint8)
+                    index = faiss.deserialize_index(vectors)
+                    raw = json.loads(snapshot.read("chunks.json"))
+                    if manifest["count"] != len(raw):
+                        raise ValueError("Index manifest and chunk counts do not match")
+            else:
+                if not index_exists():
+                    raise FileNotFoundError("No vector index yet; index a paper first")
+                index = faiss.read_index(str(settings.index_dir / "papers.faiss"))
+                raw = json.loads((settings.index_dir / "chunks.json").read_text())
+        if index.ntotal != len(raw):
+            raise ValueError("Stored vector and chunk counts do not match")
+        chunks = [Chunk.model_validate(c) for c in raw]
+        self.index, self.chunks = index, chunks
         self._refresh_lexical_index()
         return self
+
+    def has_full_text(self, paper_id: str) -> bool:
+        return any(c.paper_id == paper_id and c.chunk_type == "fulltext" for c in self.chunks)
+
+    def search_paper_evidence(self, query: str, paper_id: str, top_k: int) -> list[RetrievedChunk]:
+        """Use indexed PDF passages when available, otherwise the catalog abstract."""
+        kind = "fulltext" if self.has_full_text(paper_id) else "abstract"
+        return self.search(query, top_k=top_k, paper_id=paper_id, chunk_type=kind, search_mode="hybrid")
 
     def search(self, query: str, top_k: int | None = None, paper_id: str | None = None,
                start_date: date | None = None, end_date: date | None = None,
@@ -206,12 +268,20 @@ class FaissVectorStore:
         return scored[:fetch]
 
 
-@lru_cache(maxsize=1)
 def get_vectorstore() -> FaissVectorStore:
-    """Load the persisted index once per process for UI and chat requests."""
+    """Reuse the loaded index until another writer publishes a replacement."""
+    path = settings.index_dir / "snapshot.zip"
+    if not path.exists():
+        path = settings.index_dir / "chunks.json"
+    stat = path.stat()
+    return _cached_store(path, stat.st_ino, stat.st_mtime_ns)
+
+
+@lru_cache(maxsize=1)
+def _cached_store(path: Path, inode: int, modified_ns: int) -> FaissVectorStore:
     return FaissVectorStore().load()
 
 
 def clear_vectorstore_cache() -> None:
     """Drop the loaded index after an external rebuild or explicit UI refresh."""
-    get_vectorstore.cache_clear()
+    _cached_store.cache_clear()

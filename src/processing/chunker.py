@@ -65,6 +65,8 @@ def chunk_paper(paper: Paper, parsed: ParsedPaper | None,
     for i, (start, stop) in enumerate(_token_spans(abstract.text, tokenizer, budget, overlap)):
         cid = abstract.chunk_id if i == 0 else f"{abstract.chunk_id}:{i}"
         chunks.append(abstract.model_copy(update={"chunk_id": cid, "text": abstract.text[start:stop]}))
+    if parsed is not None and not parsed.has_readable_body:
+        return chunks
 
     sections = ((s.text, s.heading, s.start_page, s.end_page, s.page_starts)
                 for s in parsed.sections) if parsed else (

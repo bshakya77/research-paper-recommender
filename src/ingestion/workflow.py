@@ -11,7 +11,34 @@ from src.ingestion.deduplicator import deduplicate, load_catalog, save_catalog
 from src.ingestion.hf_feed import fetch_daily_papers_for_date
 from src.ingestion.pdf_downloader import download_pdf
 from src.ingestion.pdf_parser import load_parsed, parse_pdf, save_parsed
-from src.models import Paper
+from src.models import Paper, ParsedPaper
+
+
+NO_READABLE_TEXT = "Abstract only — no readable PDF text."
+
+
+def update_full_text_status(paper: Paper, parsed: ParsedPaper | None) -> None:
+    paper.full_text_available = parsed is not None and parsed.has_readable_body
+    if paper.full_text_available:
+        paper.full_text_error = None
+    elif parsed is not None:
+        paper.full_text_error = NO_READABLE_TEXT
+
+
+def ingest_pdf(paper: Paper) -> None:
+    """Reuse readable parses; retry failed or unreadable parses on ingestion."""
+    update_full_text_status(paper, load_parsed(paper.paper_id))
+    if paper.full_text_available:
+        return
+    pdf = download_pdf(paper)
+    if pdf is None:
+        return
+    try:
+        parsed = parse_pdf(pdf, paper.paper_id, paper.title)
+        save_parsed(parsed)
+        update_full_text_status(paper, parsed)
+    except Exception as exc:
+        paper.full_text_error = f"parse_error: {exc}"
 
 
 @dataclass
@@ -132,9 +159,7 @@ def search_daily_papers(start_date: date, end_date: date, keyword: str,
             # Preserve prior ingestion state while refreshing feed metadata.
             paper.full_text_available = existing.full_text_available
             paper.full_text_error = existing.full_text_error
-            if load_parsed(paper.paper_id):
-                paper.full_text_available = True
-                paper.full_text_error = None
+            update_full_text_status(paper, load_parsed(paper.paper_id))
         catalog[paper.paper_id] = paper
     if matched:
         save_catalog(catalog)
@@ -164,24 +189,9 @@ def ingest_selected_papers(paper_ids: list[str], candidates: tuple[Paper, ...] =
             failures[paper_id] = "Paper metadata is missing from the catalog"
             continue
 
-        parsed = load_parsed(paper_id)
-        if parsed:
-            paper.full_text_available = True
-            paper.full_text_error = None
-            continue
-
-        pdf = download_pdf(paper)
-        if not pdf:
+        ingest_pdf(paper)
+        if not paper.full_text_available:
             failures[paper_id] = paper.full_text_error or "PDF download failed"
-            continue
-        try:
-            save_parsed(parse_pdf(pdf, paper.paper_id, paper.title))
-            paper.full_text_available = True
-            paper.full_text_error = None
-        except Exception as exc:
-            paper.full_text_available = False
-            paper.full_text_error = f"parse_error: {exc}"
-            failures[paper_id] = paper.full_text_error
 
     save_catalog(catalog)
     return PaperIngestionReport(

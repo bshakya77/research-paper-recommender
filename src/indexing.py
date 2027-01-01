@@ -8,7 +8,7 @@ from src.ingestion.deduplicator import load_catalog
 from src.ingestion.pdf_parser import load_parsed, parse_pdf, save_parsed
 from src.models import Chunk
 from src.processing.chunker import chunk_paper
-from src.vectorstore import FaissVectorStore, clear_vectorstore_cache
+from src.vectorstore import FaissVectorStore, clear_vectorstore_cache, index_exists, index_lock
 
 
 @dataclass
@@ -23,6 +23,11 @@ class IndexBuildReport:
 
 def build_index(paper_ids: list[str] | None = None, rebuild: bool = False) -> IndexBuildReport:
     """Index new or changed chunks for the requested papers (all by default)."""
+    with index_lock("writer"):
+        return _build_index(paper_ids, rebuild)
+
+
+def _build_index(paper_ids: list[str] | None, rebuild: bool) -> IndexBuildReport:
     catalog = load_catalog()
     if not catalog:
         raise ValueError("No papers found — run ingestion first")
@@ -34,11 +39,8 @@ def build_index(paper_ids: list[str] | None = None, rebuild: bool = False) -> In
     if not selected_ids:
         raise ValueError("Select at least one paper to index")
 
-    index_exists = (
-        (settings.index_dir / "papers.faiss").exists()
-        and (settings.index_dir / "chunks.json").exists()
-    )
-    if index_exists and not rebuild:
+    reuse_index = not rebuild and index_exists()
+    if reuse_index:
         store = FaissVectorStore().load()
     else:
         store = FaissVectorStore()
@@ -69,7 +71,7 @@ def build_index(paper_ids: list[str] | None = None, rebuild: bool = False) -> In
         chunks.extend(current)
 
     if chunks:
-        if rebuild or not index_exists:
+        if not reuse_index:
             store.build(chunks)
         else:
             if updated_ids:

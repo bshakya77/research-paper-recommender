@@ -1,6 +1,7 @@
 """Stage 5: analyze a paper using retrieved evidence and provider fallback."""
 
 from src.config import settings
+from src.generation.citations import resolve_citations
 from src.generation.router import generate
 from src.ingestion.deduplicator import load_catalog
 from src.models import EvidenceRef, PaperAnalysis
@@ -32,11 +33,10 @@ def analyze_paper(paper_id: str, question: str | None = None,
     if not question:
         question = DEFAULT_QUESTION
 
-    retrieved = get_vectorstore().search(
+    retrieved = get_vectorstore().search_paper_evidence(
         question,
         top_k=top_k or settings.top_k_retrieval,
         paper_id=paper_id,
-        search_mode="hybrid",
     )
     if not retrieved:
         raise ValueError(
@@ -47,17 +47,12 @@ def analyze_paper(paper_id: str, question: str | None = None,
     evidence_refs = []
     for number, result in enumerate(retrieved, start=1):
         chunk = result.chunk
+        ref = EvidenceRef.from_chunk(chunk, paper)
         evidence_blocks.append(
-            f"[{number}] paper_id={chunk.paper_id}; section={chunk.section}; {chunk.page_label}\n"
+            f"[{number}] paper_id={chunk.paper_id}; section={chunk.section}; {ref.page_label}\n"
             f"{chunk.text}"
         )
-        evidence_refs.append(EvidenceRef(
-            paper_id=chunk.paper_id,
-            section=chunk.section,
-            page=chunk.page,
-            end_page=chunk.end_page,
-            snippet=chunk.text[:500],
-        ))
+        evidence_refs.append(ref)
 
     generation = generate(
         SYSTEM_PROMPT,
@@ -73,7 +68,7 @@ def analyze_paper(paper_id: str, question: str | None = None,
         paper_id=paper.paper_id,
         title=paper.title,
         question=question,
-        analysis=generation.text,
+        analysis=resolve_citations(generation.text, evidence_refs),
         provider=generation.provider,
         model=generation.model,
         evidence_refs=evidence_refs,

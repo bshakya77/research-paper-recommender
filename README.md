@@ -4,7 +4,7 @@ A RAG-based application for discovering, analyzing, and chatting with recent AI/
 
 ## System Architecture
 
-![Research Paper Recommender architecture](docs/images/research-paper-recommender-architecture.png)
+![Research Paper Recommender updated architecture](docs/images/research-paper-recommender-architecture-v2.png)
 
 ## Technologies and RAG techniques
 
@@ -165,11 +165,10 @@ src/
 ├── vectorstore.py     # FAISS build / persist / load and semantic/hybrid search
 ├── generation/        # Groq/Gemini provider fallback and grounded analysis 
 ├── chat/              # LangChain paper-scoped follow-up chat 
-└── evaluation/        # Planned: metrics and test cases (Stage 9)
+└── evaluation/        # Golden cases and retrieval evaluation helpers
 
 app/                   # Streamlit UI 
-scripts/               # Available: ingest.py, build_index.py, analyze_paper.py, chat_paper.py
-                       # Planned: evaluate.py (Stage 9)
+scripts/               # Available: ingest.py, build_index.py, analyze_paper.py, chat_paper.py, evaluate.py
 data/
 ├── raw/               # Downloaded PDFs 
 ├── parsed/            # Extracted JSON 
@@ -190,10 +189,41 @@ Use **Open** for unresolved issues, **In progress** once work begins, and
 | High | Incremental indexing previously skipped papers that gained full text. | [Regression test](tests/test_incremental_index.py): new and edited full text becomes searchable, unrelated vectors stay unchanged, and an unchanged run writes no chunks. | Verified |
 | High | Page citations previously pointed to the section’s first page. | [PDF-to-chat test](tests/test_page_citations.py) verifies a later page and a passage spanning two pages in the Sources display. Incremental indexing upgrades older multi-page parses when the local PDF is available; without it, an older parse can only supply the section range. | Verified |
 | High | Filtered semantic and hybrid search could miss eligible abstracts outside the global candidate pool. | Apply metadata filters before FAISS ranking. [Regression tests](tests/test_filtered_search.py) cover both modes, a specific paper, and no matches. | Verified |
-| Medium | Blank or image-only PDFs can be marked as full text despite having no usable extracted text. | Check extracted text before marking success. Test that an unreadable PDF remains abstract-only unless OCR recovers usable text. | Open |
-| Medium | Generated answers include references without checking that citation labels are valid or that the evidence supports the claims. | Validate references, link to sources, and flag insufficient evidence. Test an invalid label and an unsupported claim. | Open |
-| Medium | Separate writes to FAISS and chunk metadata can leave mismatched files after an interruption or concurrent update. | Publish locked, versioned snapshots atomically and check vector and metadata counts. Test interrupted and concurrent saves. | Open |
-| Medium | The declared Streamlit minimum may not support all component parameters used by the UI. | Test the main UI workflows at the declared minimum and pin or raise the dependency to a verified version. | Open |
+| Medium | Blank or image-only PDFs previously appeared to have full text. | Ingestion checks the extracted body sections, not just whether the PDF opened. If no section contains at least six alphabetic characters, only the abstract is indexed; no OCR is performed. [Regression tests](tests/test_full_text_status.py) cover both ingestion paths and previously incorrect catalog flags. | Verified |
+| Medium | A valid citation number does not guarantee the passage supports the claim. | Analysis and chat now check numeric citations against the current answer’s evidence, flag invalid labels and uncited answers, and link to the source when available (PDF links open at the passage’s first page). [Regression tests](tests/test_page_citations.py) cover invalid labels and page links. Claim-support and evidence-sufficiency checks remain open. | In progress |
+| Medium | Separate writes could leave search vectors out of sync with paper and page metadata. | Index updates and deletions now share a writer lock. Vectors and metadata are published together in a versioned snapshot and their counts are checked. Existing indexes remain readable and migrate on the next index write, without re-embedding unchanged papers. [Regression tests](tests/test_index_snapshot.py) cover failed publication, overlapping builds, deletion, and legacy migration. | Verified |
+| Medium | The previous Streamlit minimum allowed untested UI component APIs. | Pinned Streamlit to 1.66.1. Offline UI tests cover [HF topic search](tests/test_topic_relevance.py) and [navigation through a populated Paper workspace and Discover](tests/test_workspace_navigation.py). | Verified |
+
+## Evaluation Suite
+
+**Status: ✅ Done for the current pre-deployment scope.** The versioned golden
+set, deterministic retrieval checks, answer-review rubric, regression coverage,
+and UI workflow checks are in place. LangGraph is intentionally deferred; the
+current pipeline is the system under evaluation. Provider operations and
+staging performance measurements remain deployment-stage work.
+
+| Area | Method and metric | Current coverage | Status |
+|---|---|---|---|
+| Retrieval relevance | Golden queries with hit rate, MRR, and later Recall@k/nDCG | [Local corpus preparation](scripts/prepare_local_evaluation.py), [golden cases](evaluation/cases.json), and [deterministic evaluator](scripts/evaluate.py); six cases achieved 100% hit rate and MRR 1.000 | Verified baseline |
+| Citation and page accuracy | Valid citation labels, page mapping, source-link checks | [Page citation tests](tests/test_page_citations.py) cover page ranges, links, and invalid labels | Partial |
+| Ingestion and index integrity | Full-text detection, incremental updates, deletion, snapshot consistency | [Regression tests](tests/test_full_text_status.py), [incremental indexing](tests/test_incremental_index.py), and [snapshot tests](tests/test_index_snapshot.py) are in place | Verified |
+| UI workflows | Streamlit smoke tests, then Playwright staging smoke tests | [Offline UI tests](tests/test_topic_relevance.py) and [workspace navigation](tests/test_workspace_navigation.py) are in place; browser smoke tests remain | Partial |
+| Answer quality | Grounded generation, deterministic citation checks, and human claim-support review | [Answer cases and rubric](evaluation/answers.json) plus [answer evaluator](scripts/evaluate_answers.py) are ready; generated answers require rubric scoring | Ready for review |
+| Provider resilience | Mocked fallback failures plus staging checks for rate limits and timeouts | Not yet covered by the evaluation suite | Planned |
+| Performance and cost | Staging latency, error rate, and provider-cost measurements | Requires a staging deployment | Planned |
+
+The first evaluation command is:
+
+```bash
+python scripts/evaluate.py --cases evaluation/cases.json
+```
+
+Prepare the sample corpus first, then run the retrieval baseline:
+
+```bash
+python scripts/prepare_local_evaluation.py
+python scripts/evaluate.py --cases evaluation/cases.json
+```
 
 ## Stage Roadmap
 
@@ -206,6 +236,31 @@ Use **Open** for unresolved issues, **In progress** once work begins, and
 | 5 | Groq analysis with Gemini fallback | ✅ Implemented |
 | 6 | LangChain paper-scoped follow-up chat with bounded memory | ✅ Implemented |
 | 7 | Streamlit UI | ✅ Implemented |
-| 8 | LangGraph state graph | 🔜 Next |
-| 9 | Evaluation suite | 🔜 Next |
-| 10 | Deploy + document | 🔜 Next |
+| 8 | Evaluation suite | ✅ Done |
+| 9 | Staging deployment + monitoring | 🔜 Next |
+| 10 | Public beta deployment + documentation | 🔜 Next |
+
+## Deployment
+
+The application is deployable as a Streamlit app. The recommended first public
+target is **Streamlit Community Cloud**.
+
+1. Push this repository to GitHub, including `data/papers.json`, the generated
+   files under `data/index/` and `data/parsed/`, and the application source.
+   Large downloaded PDFs under `data/raw/` remain local and are intentionally
+   excluded from Git.
+2. Create a new app in Streamlit Community Cloud using `app/main.py` as the
+   entry point and the repository's `main` branch.
+3. Add the secrets `GROQ_API_KEY` and `GEMINI_API_KEY` in the app settings.
+   `HF_API_TOKEN` is optional for public Hugging Face endpoints. The app can
+   load the indexed corpus without LLM secrets, but analysis and paper chat
+   require at least one configured provider.
+4. After deployment, verify the **Find papers on HF**, **Paper workspace**, and
+   **Discover** workflows against the public URL before calling the deployment
+   a beta release.
+
+The expected Streamlit entry point is:
+
+```text
+app/main.py
+```

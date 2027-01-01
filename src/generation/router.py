@@ -39,7 +39,13 @@ def _is_retryable_groq_error(error: Exception) -> bool:
 
 
 def _generate_with_groq(messages: list[dict[str, str]]) -> str:
-    client = Groq(api_key=settings.groq_api_key)
+    client = Groq(
+        api_key=settings.groq_api_key,
+        timeout=settings.generation_timeout_seconds,
+        # A single bounded request lets the Gemini fallback or UI error surface
+        # promptly instead of multiplying the timeout across SDK retries.
+        max_retries=0,
+    )
     completion = client.chat.completions.create(
         model=settings.groq_model_id,
         temperature=0.2,
@@ -81,7 +87,12 @@ def _generate_with_gemini(messages: list[dict[str, str]]) -> str:
         if message["role"] != "system"
     ]
 
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = genai.Client(
+        api_key=settings.gemini_api_key,
+        http_options=types.HttpOptions(
+            timeout=int(settings.generation_timeout_seconds * 1000)
+        ),
+    )
     try:
         response = client.models.generate_content(
             model=settings.gemini_model_id,
@@ -114,6 +125,11 @@ def generate_messages(messages: list[dict[str, str]]) -> GenerationResponse:
     try:
         answer = _generate_with_groq(messages)
         return GenerationResponse(answer, "groq", settings.groq_model_id)
+    except groq.AuthenticationError as exc:
+        raise RuntimeError(
+            "Groq rejected GROQ_API_KEY (expired or invalid). Replace it in the environment "
+            "or project .env, then restart Streamlit. No index rebuild is needed."
+        ) from exc
     except Exception as exc:
         if not _is_retryable_groq_error(exc):
             raise

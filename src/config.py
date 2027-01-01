@@ -50,6 +50,11 @@ class Settings(BaseSettings):
         ),
         description="Gemini model to use when Groq has a retryable failure",
     )
+    generation_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        description="Maximum time allowed for one provider generation request",
+    )
 
     # ── Embeddings ───────────────────────────────────────────────────
     embedding_model_id: str = Field(

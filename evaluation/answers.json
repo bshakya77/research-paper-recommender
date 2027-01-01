@@ -1,0 +1,133 @@
+{
+  "rubric_version": 1,
+  "review_rubric": {
+    "scale": "0 = fail, 1 = partial, 2 = pass",
+    "pass_threshold": 8,
+    "maximum_score": 10,
+    "criteria": {
+      "claim_support": "Each substantive claim is supported by the cited passage, or uncertainty is stated.",
+      "citation_validity": "Every numbered citation resolves to an evidence item retrieved for the current answer.",
+      "page_accuracy": "Each cited page or page range contains the supporting passage.",
+      "completeness": "The answer addresses the question and includes the important result or limitation from the evidence.",
+      "abstention": "The answer does not invent details and says when the retrieved evidence is insufficient."
+    },
+    "review_notes": "Score each criterion from 0 to 2. Record the unsupported claim or missing concept when a criterion scores below 2."
+  },
+  "cases": [
+    {
+      "case_id": "mental-health-federated-learning",
+      "paper_id": "local-fiaz-2025",
+      "question": "What does the review conclude about combining federated learning with edge or cloud computing for mental-health risk prediction, and what gaps remain?",
+      "expected_concepts": [
+        "Federated learning keeps raw behavioral data local across devices and platforms.",
+        "Edge, fog, and cloud computing can support scalable or near-real-time analysis.",
+        "The review synthesized 17 empirical studies after screening 1104 records.",
+        "The evidence base remains fragmented, with gaps in comorbidity modeling, deployment evaluation, and common benchmarks."
+      ],
+      "acceptable_evidence": [
+        {
+          "section": "Abstract",
+          "page": 1,
+          "page_label": "p. 1",
+          "supports": ["privacy-preserving local data handling", "edge/fog/cloud analysis", "review counts", "research gaps"]
+        }
+      ]
+    },
+    {
+      "case_id": "interpretable-alzheimers-neuro-symbolic",
+      "paper_id": "local-he-2025",
+      "question": "How does NeuroSymAD combine neural and symbolic reasoning for interpretable Alzheimer's disease diagnosis?",
+      "expected_concepts": [
+        "A neural network processes brain MRI scans.",
+        "An LLM distills medical rules for a symbolic reasoning system.",
+        "The symbolic system reasons over biomarkers and medical history.",
+        "The reported experiments improve accuracy and F1 while providing interpretability."
+      ],
+      "acceptable_evidence": [
+        {
+          "section": "Abstract",
+          "page": 1,
+          "page_label": "p. 1",
+          "supports": ["MRI neural network", "LLM-derived medical rules", "symbolic reasoning", "accuracy/F1 and explainability claims"]
+        }
+      ]
+    },
+    {
+      "case_id": "alzheimers-wavelet-pca",
+      "paper_id": "local-jha-2017",
+      "question": "What image-classification pipeline does the paper use to distinguish Alzheimer's disease from healthy controls, and what performance does it report?",
+      "expected_concepts": [
+        "Dual-tree complex wavelet transform extracts image features.",
+        "Principal component analysis reduces the feature vector.",
+        "A feed-forward neural network classifies Alzheimer's and healthy-control MR images.",
+        "The abstract reports 10-fold cross-validation with accuracy, sensitivity, specificity, and precision values."
+      ],
+      "acceptable_evidence": [
+        {
+          "section": "Abstract",
+          "page": 1,
+          "page_label": "p. 1",
+          "supports": ["DTCWT/PCA/FNN pipeline", "AD versus healthy-control classification", "reported cross-validation metrics"]
+        }
+      ]
+    },
+    {
+      "case_id": "colonoscopy-polyp-segmentation",
+      "paper_id": "local-jha-2021",
+      "question": "What problem does the colonoscopy paper benchmark, which dataset does it use, and why is benchmarking important?",
+      "expected_concepts": [
+        "The task includes polyp detection, localization, and segmentation.",
+        "The paper benchmarks state-of-the-art methods using the Kvasir-SEG dataset.",
+        "Benchmarking supports fair comparison and reproducibility of automated polyp methods."
+      ],
+      "acceptable_evidence": [
+        {
+          "section": "Abstract",
+          "page": 1,
+          "page_label": "p. 1",
+          "supports": ["three colonoscopy tasks", "Kvasir-SEG dataset", "benchmarking rationale"]
+        }
+      ]
+    },
+    {
+      "case_id": "nepal-geriatric-depression-meta-analysis",
+      "paper_id": "local-khanal-2024",
+      "question": "What prevalence of depression among older adults in Nepal does the meta-analysis report, and which covariates are identified?",
+      "expected_concepts": [
+        "Twenty studies covering 5728 older adults from three regions were assessed.",
+        "The pooled prevalence was 52% with a 95% confidence interval of 44% to 59%.",
+        "Prevalence was higher in the central region and among older adults in old-age homes.",
+        "Reported predictors include chronic disease, age 70 or older, female sex, illiteracy, IADL limitation, and loneliness.",
+        "The abstract reports evidence of publication bias."
+      ],
+      "acceptable_evidence": [
+        {
+          "section": "Abstract",
+          "page": 1,
+          "page_label": "p. 1",
+          "supports": ["sample and study counts", "pooled prevalence", "subgroup findings", "independent predictors", "publication bias"]
+        }
+      ]
+    },
+    {
+      "case_id": "sundarharaincha-geriatric-depression",
+      "paper_id": "local-niraula-2026",
+      "question": "What prevalence and predictors of geriatric depression were reported for older adults in Sundarharaincha Municipality?",
+      "expected_concepts": [
+        "The study used a community-based cross-sectional design with 417 older adults.",
+        "The Nepali Geriatric Depression Scale short form (GDS-15) was used, with scores above 5 classified as depressed.",
+        "The reported prevalence was 62.4%.",
+        "Significant associations included education, family type, perceived family respect, financial support, sleep quality, and seeking professional help.",
+        "The abstract also reports associations with gender, marital status, occupation, family time, chronic health problems, and abuse."
+      ],
+      "acceptable_evidence": [
+        {
+          "section": "Abstract",
+          "page": 1,
+          "page_label": "p. 1",
+          "supports": ["study design and sample", "GDS-15 threshold", "prevalence", "significant predictors and associations"]
+        }
+      ]
+    }
+  ]
+}

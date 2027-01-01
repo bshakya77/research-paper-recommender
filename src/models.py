@@ -71,6 +71,17 @@ class ParsedPaper(BaseModel):
     num_pages: int = 0
     parser: str = Field(default="pymupdf", description="Which parser produced this")
 
+    @property
+    def has_readable_body(self) -> bool:
+        """Check indexable section text, not page count, metadata, or PDF size."""
+        for section in self.sections:
+            letters = 0
+            for char in section.text:
+                letters += char.isalpha()
+                if letters >= 6:
+                    return True
+        return False
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 3 — Chunk (unit stored in the vector index)
@@ -133,6 +144,20 @@ class EvidenceRef(PageLocation):
     section: str
     page: int
     snippet: str
+    source_url: HttpUrl | None = None
+
+    @classmethod
+    def from_chunk(cls, chunk: Chunk, paper: Paper | None = None) -> "EvidenceRef":
+        """Older cached chunks have a start page but no end page or label."""
+        is_pdf = getattr(chunk, "chunk_type", "fulltext") == "fulltext"
+        url = getattr(chunk, "url", None)
+        if not url and paper:
+            url = paper.pdf_url if is_pdf else paper.source_url
+        if url and is_pdf:
+            url = f"{str(url).partition('#')[0]}#page={chunk.page}"
+        return cls(paper_id=chunk.paper_id, section=chunk.section, page=chunk.page,
+                   end_page=getattr(chunk, "end_page", None), snippet=chunk.text[:500],
+                   source_url=url)
 
 
 class PaperAnalysis(BaseModel):

@@ -13,3 +13,11 @@ data/parsed/*
 !data/parsed/.gitkeep
 data/index/*
 !data/index/.gitkeep
+
+# Keep the deployment-ready catalog and vector snapshot in Git. Downloaded
+# source PDFs remain local because they are large and can be fetched again.
+!data/papers.json
+!data/parsed/*.json
+!data/index/*.json
+!data/index/*.faiss
+!data/index/*.zip

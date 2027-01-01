@@ -10,7 +10,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.ingestion.deduplicator import load_catalog
-from src.models import Paper, PaperAnalysis, PaperChatResponse
+from src.models import EvidenceRef, Paper, PaperAnalysis, PaperChatResponse
 
 
 st.set_page_config(
@@ -194,6 +194,7 @@ def _show_evidence(refs) -> None:
         return
     with st.expander("Sources"):
         for number, ref in enumerate(refs, start=1):
+            ref = EvidenceRef.model_validate(ref, from_attributes=True)
             st.markdown(
                 f"**[{number}] {ref.paper_id} · {ref.section}, {ref.page_label}**\n\n"
                 f"> {ref.snippet}"
@@ -231,9 +232,13 @@ def _render_discovery(papers: dict[str, Paper]) -> None:
     if submitted:
         if not query.strip():
             st.session_state["search_results"] = []
+            st.session_state.pop("last_search_query", None)
+            st.session_state.pop("last_search_mode", None)
             st.warning("Enter a search query.")
         elif start_date > end_date:
             st.session_state["search_results"] = []
+            st.session_state.pop("last_search_query", None)
+            st.session_state.pop("last_search_mode", None)
             st.error("Start date must be on or before the end date.")
         else:
             with st.spinner("Searching the paper index..."):
@@ -267,6 +272,8 @@ def _render_discovery(papers: dict[str, Paper]) -> None:
                     st.session_state["last_search_mode"] = search_mode
                 except Exception as exc:
                     st.session_state["search_results"] = []
+                    st.session_state.pop("last_search_query", None)
+                    st.session_state.pop("last_search_mode", None)
                     st.error(f"Search failed: {exc}")
 
     results = st.session_state.get("search_results", [])
@@ -331,6 +338,30 @@ def _render_paper_workspace(papers: dict[str, Paper]) -> None:
     paper = papers[paper_id]
 
     st.header(paper.title)
+    from src.vectorstore import get_vectorstore
+
+    if get_vectorstore().has_full_text(paper_id):
+        st.caption("Analysis and chat search passages from the indexed PDF.")
+    else:
+        st.info("Only the abstract is indexed. Opening the PDF does not add its text to the index.")
+        if paper.full_text_error:
+            st.caption(paper.full_text_error)
+        if st.button("Index full text for this paper", key=f"index-fulltext-{paper_id}"):
+            from src.ingestion.workflow import ingest_selected_papers
+            from src.indexing import build_index
+
+            with st.spinner("Downloading, parsing, and indexing this paper…"):
+                try:
+                    report = ingest_selected_papers([paper_id])
+                    _load_catalog.clear()
+                    if paper_id in report.failures:
+                        st.warning(report.failures[paper_id])
+                    else:
+                        build_index([paper_id])
+                        st.session_state.get("paper_analyses", {}).pop(paper_id, None)
+                        st.rerun()
+                except Exception as exc:
+                    st.error(f"Could not index this paper’s full text: {exc}")
     st.caption(f"{paper.paper_id} · featured {paper.published_date}")
     if paper.authors:
         st.write("**Authors:** " + ", ".join(paper.authors))

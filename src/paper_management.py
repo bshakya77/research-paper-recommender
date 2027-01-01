@@ -5,7 +5,7 @@ import re
 
 from src.config import settings
 from src.ingestion.deduplicator import load_catalog, save_catalog
-from src.vectorstore import FaissVectorStore, clear_vectorstore_cache
+from src.vectorstore import FaissVectorStore, clear_vectorstore_cache, index_exists, index_lock
 
 
 @dataclass
@@ -26,18 +26,18 @@ def _storage_stem(paper_id: str) -> str:
 
 def delete_paper_data(paper_id: str) -> PaperDeletionReport:
     """Remove a paper from the vector index/catalog and delete local files."""
+    with index_lock("writer"):
+        return _delete_paper_data(paper_id)
+
+
+def _delete_paper_data(paper_id: str) -> PaperDeletionReport:
     catalog = load_catalog()
     if paper_id not in catalog:
         raise ValueError(f"Paper {paper_id!r} is not present in the catalog")
 
     stem = _storage_stem(paper_id)
-    index_file = settings.index_dir / "papers.faiss"
-    chunks_file = settings.index_dir / "chunks.json"
-    if index_file.exists() != chunks_file.exists():
-        raise RuntimeError("The vector index files are incomplete; paper deletion was stopped")
-
     report = PaperDeletionReport()
-    if index_file.exists():
+    if index_exists():
         store = FaissVectorStore().load()
         report.removed_chunks = store.remove_papers({paper_id})
         if report.removed_chunks:

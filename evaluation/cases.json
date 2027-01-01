@@ -1,0 +1,44 @@
+[
+  {
+    "case_id": "mental-health-federated-learning",
+    "query": "federated learning with edge and cloud computing for privacy-preserving mental health risk prediction",
+    "expected_paper_ids": ["local-fiaz-2025"],
+    "top_k": 5,
+    "search_mode": "hybrid"
+  },
+  {
+    "case_id": "interpretable-alzheimers-neuro-symbolic",
+    "query": "neuro-symbolic Alzheimer's diagnosis combining MRI, biomarkers, medical history, and interpretable reasoning",
+    "expected_paper_ids": ["local-he-2025"],
+    "top_k": 5,
+    "search_mode": "hybrid"
+  },
+  {
+    "case_id": "alzheimers-wavelet-pca",
+    "query": "Alzheimer's MRI classification using dual-tree complex wavelet transform PCA and feed-forward neural network",
+    "expected_paper_ids": ["local-jha-2017"],
+    "top_k": 5,
+    "search_mode": "hybrid"
+  },
+  {
+    "case_id": "colonoscopy-polyp-segmentation",
+    "query": "real-time colonoscopy polyp detection localization and segmentation benchmark using Kvasir-SEG",
+    "expected_paper_ids": ["local-jha-2021"],
+    "top_k": 5,
+    "search_mode": "hybrid"
+  },
+  {
+    "case_id": "nepal-geriatric-depression-meta-analysis",
+    "query": "pooled prevalence and covariates of depression among older adults in Nepal systematic review meta-analysis",
+    "expected_paper_ids": ["local-khanal-2024"],
+    "top_k": 5,
+    "search_mode": "hybrid"
+  },
+  {
+    "case_id": "sundarharaincha-geriatric-depression",
+    "query": "GDS-15 predictors of geriatric depression among older adults in Sundarharaincha Municipality Eastern Nepal",
+    "expected_paper_ids": ["local-niraula-2026"],
+    "top_k": 5,
+    "search_mode": "hybrid"
+  }
+]
